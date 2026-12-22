@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {play} from './game.js'
+import {play,nicknames} from './game.js'
 import {memory} from './local.js'
 import {validate} from './public/schema.js'
 import rows from './data/characters/characters.json' with {type:'json'}
@@ -198,4 +198,10 @@ test('server assigns distinct names to a full room and preserves session names',
   assert(!names.includes('사용자 지정'))
   assert.equal((await play({action:'poll',code,token:host.token},store)).myName,host.myName)
   await assert.rejects(play({action:'join',code},store))
+})
+
+test('100 unique 교주 nicknames',()=>{
+  assert.equal(nicknames.length,100)
+  assert.equal(new Set(nicknames).size,100)
+  assert.ok(nicknames.every(name=>name.endsWith(' 교주')))
 })

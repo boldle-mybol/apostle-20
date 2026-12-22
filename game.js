@@ -2,9 +2,19 @@ import {randomBytes,randomUUID,randomInt} from 'node:crypto'
 import rows from './data/characters/characters.json' with {type:'json'}
 import {validate,labels,titles} from './public/schema.js'
 const db = validate(rows)
-const traits='졸린 용감한 신난 느긋한 엉뚱한 씩씩한 부지런한 조용한 유쾌한 당당한 장난스러운 쾌활한 수줍은 명랑한 재빠른 다정한'.split(' ')
-const animals='수달 참새 여우 토끼 판다 펭귄 다람쥐 고래 고양이 오리 햄스터 코알라 너구리 사슴 강아지 물개'.split(' ')
-const nicknames=traits.flatMap(trait=>animals.map(animal=>trait+' '+animal))
+const traits=[
+  ['졸린', '용감한', '신난', '느긋한', '엉뚱한', '씩씩한', '부지런한', '조용한', '유쾌한', '당당한'],
+  ['장난스러운', '쾌활한', '수줍은', '명랑한', '재빠른', '다정한', '친절한', '상냥한', '차분한', '든든한'],
+  ['귀여운', '깜찍한', '사랑스러운', '포근한', '따뜻한', '푸근한', '온화한', '너그러운', '순한', '착한'],
+  ['영리한', '똑똑한', '현명한', '지혜로운', '예리한', '꼼꼼한', '신중한', '치밀한', '노련한', '기발한'],
+  ['진지한', '대담한', '과감한', '침착한', '의젓한', '굳센', '강인한', '의연한', '묵묵한', '멋진'],
+  ['발랄한', '활기찬', '활발한', '산뜻한', '상큼한', '해맑은', '밝은', '반가운', '행복한', '즐거운'],
+  ['배고픈', '배부른', '나른한', '느린', '어리둥절한', '심심한', '바쁜', '한가한', '쑥스러운', '궁금한'],
+  ['말랑한', '폭신한', '푹신한', '보송한', '뽀송뽀송한', '동그란', '둥글둥글한', '쫀득한', '달콤한', '고소한'],
+  ['신비로운', '수상한', '비밀스러운', '특별한', '독특한', '엉성한', '어설픈', '소심한', '얌전한', '솔직한'],
+  ['자유로운', '평화로운', '여유로운', '낭만적인', '근사한', '화려한', '눈부신', '찬란한', '소중한', '기운찬'],
+].flat()
+export const nicknames=Object.freeze(traits.map(trait=>trait+' 교주'))
 function nickname(players){
   const used=new Set(players.map(p=>p.name))
   const available=nicknames.filter(name=>!used.has(name))
