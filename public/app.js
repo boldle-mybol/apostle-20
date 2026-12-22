@@ -105,12 +105,10 @@ function render(s){
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
   $('myName').textContent='내 닉네임 · '+s.myName
   $('names').textContent=s.players.join(' · ')
-  $('status').textContent=s.end||(!s.started?'게임 시작 대기 중':'공동 기회 '+(20-s.history.length)+'회 남음')
+  $('status').textContent=s.end||'공동 기회 '+(20-s.history.length)+'회 남음'
   document.querySelector('progress').value=s.history.length
-  $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):s.started?'질문과 추측은 모두가 공유해요.':'방장이 시작하면 함께 질문할 수 있어요.'
-  $('start').hidden=!s.host||s.started
-  $('start').disabled=s.players.length<2
-  $('controls').hidden=s.host||!s.started||!!s.end
+  $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):'질문과 추측은 모두가 공유해요.'
+  $('controls').hidden=s.host||!!s.end
   $('log').replaceChildren(...s.history.map((h,i)=>{
     const row=document.createElement('div'),text=document.createElement('span'),result=document.createElement('strong')
     row.className='row'
@@ -153,7 +151,7 @@ async function receive(){
     if(response.status===400){
       sessionStorage.removeItem(state.code)
       state.end=true
-      $('controls').hidden=$('start').hidden=true
+      $('controls').hidden=true
       $('live').textContent='방이 만료됐어요.'
       return
     }
@@ -209,7 +207,6 @@ async function send(action,extra={}){
   finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
 }
 $('enter').onclick=()=>send(mode,{code:$('code').value.trim().toUpperCase(),id:selected?.id})
-$('start').onclick=()=>send('start')
 $('submit').onclick=()=>send(move,{field:$('field').value,value:$('value').value,id:selected?.id})
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}

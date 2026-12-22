@@ -51,11 +51,9 @@ export async function play(b,redis,now=Date.now()) {
   if (creating) {
     check(db.has(id),'사도를 선택하세요.')
     room.answer=db.get(id)
-  } else if (action==='start') {
-    check(host && !room.started && room.players.length>1,'참가자가 있어야 시작할 수 있어요.')
     room.started=true
   } else if (action==='ask'||action==='guess') {
-    check(!host && room.started && !room.end,'지금은 제출할 수 없어요.')
+    check(!host && !room.end,'지금은 제출할 수 없어요.')
     check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
     const wait=(me.nextMove || 0)-now
     if(wait>0) throw new RateError(Math.ceil(wait/1000))
@@ -79,5 +77,5 @@ export async function play(b,redis,now=Date.now()) {
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
   } else if (room.version===b.version) return null
   return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version:room.version,
-    started:!!room.started,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
+    started:true,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }

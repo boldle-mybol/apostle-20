@@ -24,7 +24,7 @@ async function setup(){
   assert(!JSON.stringify(a).includes(answer.name))
   assert(!JSON.stringify(b).includes(a.token))
   await assert.rejects(call(a,'start'))
-  await call(host,'start')
+  await assert.rejects(call(host,'start'))
   return {call,a,b,host}
 }
 test('shared room, private answer, simultaneous moves and late join',async()=>{
@@ -72,7 +72,7 @@ test('Vercel handler with simulated Redis REST',async t=>{
   }
   const {code,token}=await request({action:'create',name:'host',id:answer.id})
   const guest=await request({action:'join',name:'guest',code})
-  await request({action:'start',code,token})
+  assert.equal(guest.started,true)
   const view=await request({action:'poll',code,token:guest.token})
   assert.equal(view.answer,undefined)
   await request({action:'poll',code,token:guest.token,version:view.version},204)
@@ -89,7 +89,6 @@ test('cooldown allows polling another player’s move',async()=>{
   const run=(who,action,opts={},now=10000)=>play({code,token:who?.token,action,...opts},redis,now)
   const a=await run(null,'join',{name:'a'})
   const b=await run(null,'join',{name:'b'})
-  await run({token},'start')
   await run(a,'guess',{turn:0,id:others[0].id})
   await assert.rejects(run(a,'guess',{turn:1,id:answer.id},14999),/1초/)
   await run(b,'guess',{turn:1,id:others[1].id},11000)
@@ -161,9 +160,7 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   const [initial]=await once(first,'view')
   assert.equal(initial.answer,undefined)
   assert(!JSON.stringify(initial).includes(host.token))
-  const started=once(first,'view')
-  await move(host,'start')
-  assert.equal((await started)[0].started,true)
+  assert.equal(initial.started,true)
   const own=once(first,'view')
   await move(a,'guess',{turn:0,id:others[0].id})
   await own
@@ -204,4 +201,16 @@ test('100 unique 교주 nicknames',()=>{
   assert.equal(nicknames.length,100)
   assert.equal(new Set(nicknames).size,100)
   assert.ok(nicknames.every(name=>name.endsWith(' 교주')))
+})
+
+test('room starts on creation and first guest can ask immediately',async()=>{
+  const redis=memory()
+  const host=await play({action:'create',id:answer.id},redis)
+  assert.equal(host.started,true)
+  assert.equal(host.history.length,0)
+  const {code}=host
+  const {token}=await play({action:'join',code},redis)
+  const view=await play({action:'ask',code,token,turn:0,field:'role',value:answer.attributes.role},redis)
+  assert.equal(view.history.length,1)
+  assert.equal(view.history[0].yes,true)
 })
