@@ -42,7 +42,7 @@ function updateSubmit(){
     countdown=setTimeout(updateSubmit,250)
     return
   }
-  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':'질문하기 · 1회 사용'
+  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':move==='ask'?'속성 질문 · 2회 사용':'직접 질문 · 1회 사용'
 }
 let selected
 const input=$('search'), matches=$('matches')
@@ -84,7 +84,7 @@ document.addEventListener('click',e=>{
 })
 function updateFields(history){
   const previous=$('field').value
-  const available=autoFields.filter(field=>remaining(history,field)>0)
+  const available=state.chances<3?[]:autoFields.filter(field=>remaining(history,field)>0)
   options($('field'),available.map(field=>[field,titles[field]+' · '+remaining(history,field)+'회 남음']))
   if(available.includes(previous)) $('field').value=previous
   $('ask').disabled=!available.length
@@ -106,6 +106,7 @@ function showPending(s){
   $('replies').replaceChildren()
   if(!item) return
   $('pendingTitle').textContent=s.host?'답변을 선택하세요':'방장이 답변하는 중이에요'
+  $('hostHint').hidden=!s.host
   $('pendingQuestion').textContent=item.name+' · '+item.question
   if(s.host){
     for(const reply of replies){
@@ -150,10 +151,10 @@ function render(s){
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
   $('myName').textContent='내 닉네임 · '+s.myName
   $('names').textContent=s.players.join(' · ')
-  $('status').textContent=s.end||'공동 기회 '+(20-s.history.length)+'회 남음'
-  document.querySelector('progress').value=s.history.length
+  $('status').textContent=s.end||'공동 기회 '+s.chances+'회 남음'
+  document.querySelector('progress').value=20-s.chances
   $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):'질문과 추측은 모두가 공유해요.'
-  const finalTurn=s.history.length===19 && !pending(s.history) && !s.end
+  const finalTurn=s.chances===1 && !pending(s.history) && !s.end
   $('actions').hidden=finalTurn
   if(finalTurn){
     $('status').textContent='마지막 1회 · 정답 도전만 가능해요'
@@ -164,7 +165,7 @@ function render(s){
   $('log').replaceChildren(...s.history.map((h,i)=>{
     const row=document.createElement('div'),text=document.createElement('span'),result=document.createElement('strong')
     row.className='row'
-    text.textContent=(i+1)+'. '+h.name+' › '+h.question+(h.kind==='manual'?'':'?')
+    text.textContent=(i+1)+'. '+(h.cost===2?'[2회] ':'')+h.name+' › '+h.question+(h.kind==='manual'?'':'?')
     result.textContent=h.kind==='manual'?(h.reply||'답변 대기'):(h.yes?'예':'아니요')
     result.className=result.textContent==='예'?'yes':result.textContent==='아니요'?'':'neutral'
     row.append(text,result)

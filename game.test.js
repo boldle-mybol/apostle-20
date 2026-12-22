@@ -325,3 +325,39 @@ for(const field of ['race','personality']) test('first yes closes only '+field+'
   assert.equal(next.history.length,2)
   assert.equal(remaining(next.history,other),0)
 })
+
+test('all four automatic questions cost eight chances, regardless of client cost',async()=>{
+  const {call,a,b}=await setup()
+  let turn=0
+  for(const field of ['race','personality']){
+    for(const value of Object.keys(labels[field]).filter(v=>v!==answer.attributes[field]).slice(0,2)){
+      const s=await call(a,'ask',{field,value,turn:turn++,cost:0})
+      assert.equal(s.chances,20-turn*2)
+    }
+  }
+  assert.equal((await call(b,'poll')).chances,12)
+})
+
+for(const left of [2,3]) test('reserve final guess with '+left+' chances left',async()=>{
+  const {call,a,b,host}=await setup()
+  let turn=0
+  while(turn<20-left) await call(a,'guess',{turn,id:others[turn++].id})
+  const ask={field:'race',value:answer.attributes.race,turn}
+  if(left===3){
+    const s=await call(b,'ask',ask)
+    assert.equal(s.chances,1)
+    assert.equal(s.history.at(-1).yes,true)
+  }else{
+    await assert.rejects(call(b,'ask',ask),/3회/)
+    const s=await call(b,'manual',{turn,question:'어떤가요?'})
+    assert.equal(s.chances,1)
+    const replied=await call(host,'reply',{turn:turn+1,reply:'답변 불가'})
+    assert.equal(replied.chances,1)
+  }
+  turn++
+  await assert.rejects(call(a,'manual',{turn,question:'또?' }),/마지막/)
+  const end=await call(a,'guess',{turn,id:others[19].id})
+  assert.equal(end.chances,0)
+  assert.equal(end.answer,answer.name)
+  assert.ok(end.end)
+})

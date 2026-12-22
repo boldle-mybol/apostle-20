@@ -30,6 +30,10 @@ export class RateError extends GameError {
 function check(ok,message='잘못된 요청입니다.') {
   if (!ok) throw new GameError(message)
 }
+// Preserve the original one-chance price for entries saved before costs were recorded.
+function chancesLeft(history){
+  return history.reduce((left,h)=>left-(h.cost??1),20)
+}
 export async function play(b,redis,now=Date.now()) {
   check(b && typeof b==='object')
   const {action,token,id,field,value}=b
@@ -59,13 +63,15 @@ export async function play(b,redis,now=Date.now()) {
     check(replies.includes(b.reply),'답변을 선택하세요.')
     question.reply=b.reply
   } else if (['ask','manual','guess'].includes(action)) {
-    check(!host && !room.end && room.history.length<20,'지금은 제출할 수 없어요.')
+    const left=chancesLeft(room.history)
+    check(!host && !room.end && left>0,'지금은 제출할 수 없어요.')
     check(!pending(room.history),'방장의 답변을 기다려 주세요.')
     check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
-    check(room.history.length<19 || action==='guess','마지막 기회에는 사도만 지목할 수 있어요.')
+    check(left>1 || action==='guess','마지막 기회에는 사도만 지목할 수 있어요.')
+    check(action!=='ask' || left>=3,'속성 질문은 기회가 3회 이상 남아야 해요.')
     const wait=(me.nextMove || 0)-now
     if(wait>0) throw new RateError(Math.ceil(wait/1000))
-    const entry={name:me.name,kind:action}
+    const entry={name:me.name,kind:action,cost:action==='ask'?2:1}
     if(action==='guess'){
       check(db.has(id),'사도를 선택하세요.')
       entry.question='정답 · '+db.get(id).name
@@ -85,7 +91,8 @@ export async function play(b,redis,now=Date.now()) {
     room.history.push(entry)
     if(action==='guess' && entry.yes) room.end=me.name+' 님이 맞혔어요!'
   } else check(['join','poll'].includes(action))
-  if(!room.end && room.history.length===20 && !pending(room.history)){
+  const chances=chancesLeft(room.history)
+  if(!room.end && chances===0 && !pending(room.history)){
     room.end='20번의 기회를 모두 썼어요.'
   }
   if (action!=='poll') {
@@ -96,6 +103,6 @@ export async function play(b,redis,now=Date.now()) {
       await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then redis.call('set',KEYS[1],ARGV[2],'EX',7200) redis.call('publish',ARGV[3],ARGV[4]) return 1 end return 0",1,key,raw,next,'a20-'+code,String(room.version))
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
   } else if (room.version===b.version) return null
-  return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version:room.version,
+  return {chances,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version:room.version,
     started:true,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }
