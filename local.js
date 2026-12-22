@@ -1,3 +1,4 @@
+import {EventEmitter,on} from 'node:events'
 // Local preview only. Vercel calls api/game.js directly.
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
@@ -6,7 +7,8 @@ import {guard} from './limits.js'
 export function memory(){
   const rooms=new Map()
   const counters=new Map()
-  return async (op,key,...args)=>{
+  const bus=new EventEmitter().setMaxListeners(0)
+  const store=async (op,key,...args)=>{
     if(op==='GET') return rooms.get(key)
     if(op==='EVAL' && key===guard){
       const [count,room]=args
@@ -28,13 +30,22 @@ export function memory(){
       const [,room,expected,next]=args
       if(rooms.get(room)!==expected) return 0
       rooms.set(room,next)
+      bus.emit(args[4])
     }else throw Error(op)
     return 'OK'
   }
+  store.listen=async function*(channel,signal){
+    const events=on(bus,channel,{signal})
+    try{
+      yield 'subscribe'
+      for await(const _ of events) yield 'message'
+    }finally{await events.return()}
+  }
+  return store
 }
 if(import.meta.main || process.argv[1]?.endsWith('/local.js')){
   const redis=memory()
-  const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/schema.js':'schema.js','/characters.json':'characters.json'}
+  const files={'/events.js':'events.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/schema.js':'schema.js','/characters.json':'characters.json'}
   const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'}
   createServer(async(req,res)=>{
     const path=req.url.split('?')[0]
@@ -49,6 +60,6 @@ if(import.meta.main || process.argv[1]?.endsWith('/local.js')){
     delete req.headers['x-forwarded-for']
     res.status=n=>{res.statusCode=n;return res}
     res.json=data=>res.end(JSON.stringify(data))
-    return handle(req,res,redis)
+    return handle(req,res,redis,redis.listen)
   }).listen(3000,'127.0.0.1',()=>console.log('http://127.0.0.1:3000'))
 }

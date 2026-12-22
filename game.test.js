@@ -119,3 +119,67 @@ test('IP budgets, body limit and retry header',async()=>{
   for(let i=0;i<13;i++) assert.equal((await post({action:'join',code,name:String(i)})).code,i<12?200:429)
   for(let i=0;i<181;i++) assert.equal((await post({action:'poll',code,token},'192.0.2.3')).code,i<180?200:429)
 })
+
+import {EventEmitter,once} from 'node:events'
+import {subscribe} from './stream.js'
+test('SSE parses fragmented Upstash events including subscription acknowledgement',async t=>{
+  const previous=process.env.UPSTASH_REDIS_REST_URL
+  process.env.UPSTASH_REDIS_REST_URL='https://example.invalid'
+  t.after(()=>{
+    if(previous===undefined) delete process.env.UPSTASH_REDIS_REST_URL
+    else process.env.UPSTASH_REDIS_REST_URL=previous
+  })
+  const body=Readable.toWeb(Readable.from(['data: sub','scribe,a20-AB,1\r\n\r\n:data\n','data: message,a20-AB,2\n\n'].map(x=>Buffer.from(x))))
+  t.mock.method(globalThis,'fetch',async()=>new Response(body))
+  const events=[]
+  for await(const event of subscribe('a20-AB',new AbortController().signal)) events.push(event)
+  assert.deepEqual(events,['subscribe','message'])
+})
+test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout:3000},async()=>{
+  const store=memory()
+  const host=await play({action:'create',name:'host',id:answer.id},store)
+  const code=host.code
+  const move=(p,action,extra={})=>play({code,token:p?.token,action,...extra},store)
+  const a=await move(null,'join',{name:'a'})
+  const b=await move(null,'join',{name:'b'})
+  function open(token){
+    const res=Object.assign(new EventEmitter(),{
+      setHeader(){},status(n){this.code=n;return this},json(){},end(){this.ended=true},
+      write(line){
+        if(line.startsWith('data:')) this.emit('view',JSON.parse(line.slice(5)))
+        return true
+      }
+    })
+    const req={method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body:{action:'stream',code,token}}
+    res.done=handle(req,res,store,store.listen)
+    return res
+  }
+  const bad=open('bad')
+  await bad.done
+  assert.equal(bad.code,400)
+  const first=open(a.token)
+  const [initial]=await once(first,'view')
+  assert.equal(initial.answer,undefined)
+  assert(!JSON.stringify(initial).includes(host.token))
+  const started=once(first,'view')
+  await move(host,'start')
+  assert.equal((await started)[0].started,true)
+  const own=once(first,'view')
+  await move(a,'guess',{turn:0,id:others[0].id})
+  await own
+  const next=once(first,'view')
+  await move(b,'guess',{turn:1,id:others[1].id})
+  const [view]=await next
+  assert.equal(view.history.length,2)
+  assert.ok(view.cooldown>0)
+  first.emit('close')
+  await first.done
+  const c=await move(null,'join',{name:'c'})
+  const resumed=open(a.token)
+  assert.equal((await once(resumed,'view'))[0].players.length,4)
+  const end=once(resumed,'view')
+  await move(c,'guess',{turn:2,id:answer.id})
+  assert.equal((await end)[0].answer,answer.name)
+  await resumed.done
+  assert.ok(resumed.ended)
+})

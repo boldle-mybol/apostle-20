@@ -59,7 +59,7 @@ export async function play(b,redis,now=Date.now()) {
     const next=JSON.stringify(room)
     // Compare and set so simultaneous requests cannot overwrite a turn.
     const saved=creating?await redis('SET',key,next,'EX',7200,'NX'):
-      await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('set',KEYS[1],ARGV[2],'EX',7200) end return 0",1,key,raw,next)
+      await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then redis.call('set',KEYS[1],ARGV[2],'EX',7200) redis.call('publish',ARGV[3],ARGV[4]) return 1 end return 0",1,key,raw,next,'a20-'+code,String(room.version))
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
   } else if (room.version===b.version) return null
   return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,token:me.token,players:room.players.map(p=>p.name),version:room.version,

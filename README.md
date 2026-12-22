@@ -23,10 +23,13 @@ git push -u origin main
 ## Vercel + Redis
 
 - Vercel에서 게임 저장소 루트를 가져옵니다. Framework Preset은 Other, Node.js는 24.x를 권장합니다. vercel.json에서 빌드와 정적 출력 경로를 지정합니다.
-- 쓰기 및 EVAL이 가능한 Upstash Redis를 연결합니다. 서버 환경 변수에 UPSTASH_REDIS_REST_URL과 UPSTASH_REDIS_REST_TOKEN을 지정합니다. KV_REST_API_URL과 KV_REST_API_TOKEN 쌍도 지원합니다. Redis TCP 주소는 사용할 수 없습니다. 토큰은 public이나 Git에 넣지 마세요.
+- 쓰기 및 EVAL, PUBLISH, SUBSCRIBE이 가능한 Upstash Redis를 연결합니다. 서버 환경 변수에 UPSTASH_REDIS_REST_URL과 UPSTASH_REDIS_REST_TOKEN을 지정합니다. KV_REST_API_URL과 KV_REST_API_TOKEN 쌍도 지원합니다. Redis TCP 주소는 사용할 수 없습니다. 토큰은 public이나 Git에 넣지 마세요.
 - 서브모듈 접근 권한을 확인하고 배포합니다. 빌드 로그에서 사도 검증 성공을 확인하세요. 데이터가 빠지면 빌드가 실패합니다. 필요하면 서브모듈을 초기화한 로컬 체크아웃에서 Vercel CLI로 배포합니다.
 - 일반 창에서 방을 만들고 시크릿 창에서 참여해 시작, 질문, 정답 공개를 확인하세요.
-- 정적 화면과 단일 함수 /api/game만 사용합니다. 방당 Redis 키 하나가 마지막 변경 후 2시간 뒤 만료됩니다. 조회는 요청 제한과 GET을 한 번의 Redis EVAL 호출로 처리합니다. 대기 중 5초, 진행 중 3초, 본인 제출 직후 5초 동안은 1초마다 확인하고 변경이 없으면 204를 반환합니다. 숨긴 탭과 종료된 게임은 조회를 멈춥니다. 참가자 수에 비례해 호출이 늘어납니다.
+- 정적 화면과 단일 Vercel 함수 /api/game을 사용합니다. 마지막 변경 후 2시간이 지나면 Redis 방 키가 만료됩니다.
+- Fluid Compute를 켜고 함수 제한을 300초로 설정합니다(vercel.json). 참가자는 POST 본문에 세션 토큰을 보내 SSE 스트림을 엽니다. Redis Pub/Sub 채널에는 방 버전만 발행합니다. 서버가 구독 확인 직후와 변경 시 Redis에서 최신 상태를 읽고 참가자별로 필터링합니다. 5초 제출 제한 중에도 계속 수신합니다.
+- 연결마다 15초 간격으로 유지 신호를 보내며 270초 후 자동으로 재연결합니다. 연결 장애 시 최대 30초까지 재시도 간격을 늘립니다. 숨긴 탭에서는 연결을 닫고 복귀하면 최신 상태를 받습니다. 게임이 끝나면 종료합니다. 세션별 동일 IP에서 분당 8회까지 연결을 시도할 수 있습니다.
+- 배포 확인 시 두 창 모두 실시간 연결 표시가 뜨고 개발자 도구에서 text/event-stream 응답이 유지되는지 확인하세요. 한 창에서 제출한 직후 다른 창에서도 제출해 첫 창의 쿨타임 중 기록이 바뀌는지 확인합니다. 장시간 연결은 Vercel 메모리를 사용하며 열린 화면 수만큼 Redis 구독이 필요합니다.
 - 소규모 초대용입니다. 계정 인증은 없습니다. 불특정 다수에게 공개하기 전 Vercel에서 호출량과 비용 한도를 확인하세요.
 
 ## 로컬 확인

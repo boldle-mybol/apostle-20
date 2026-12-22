@@ -27,5 +27,11 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/game.js": {
+      "maxDuration": 300,
+      "supportsCancellation": true
+    }
+  }
 }

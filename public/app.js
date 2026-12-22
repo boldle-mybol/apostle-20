@@ -1,3 +1,4 @@
+import {dataLines} from './events.js'
 import {labels,titles} from './schema.js'
 const $=id=>document.getElementById(id)
 const invite=new URLSearchParams(location.search).get('room')
@@ -57,6 +58,8 @@ for(const id of ['ask','guess']) $(id).onclick=()=>pick(id)
 $('code').value=invite||''
 setup(invite?'join':'create')
 function render(s){
+  if(state && s.version<state.version) return
+  if(s.end) disconnect()
   if(!state){
     $('target').append($('picker'))
     $('caption').textContent='정답 후보'
@@ -91,15 +94,69 @@ function render(s){
   }).reverse())
   if(!s.history.length) $('log').textContent='아직 질문이 없어요.'
 }
-let retryPoll=0
-function schedule(){
+let connection,delay=1000,retryAfter=0
+function disconnect(){
   clearTimeout(timer)
-  if(state&&!state.end&&!document.hidden) timer=setTimeout(()=>send('poll'),Math.max(retryPoll-Date.now(),until>Date.now()?1000:state.started?3000:5000))
+  connection?.abort()
+  connection=null
+  $('live').textContent=''
+}
+function connect(){
+  clearTimeout(timer)
+  if(!state||state.end||document.hidden||connection) return
+  timer=setTimeout(receive,Math.max(0,retryAfter-Date.now()))
+}
+async function receive(){
+  const controller=new AbortController()
+  connection=controller
+  $('live').textContent='연결 중…'
+  let watchdog
+  const reset=()=>{
+    clearTimeout(watchdog)
+    watchdog=setTimeout(()=>controller.abort(),40000)
+  }
+  reset()
+  try{
+    const response=await fetch('/api/game',{
+      method:'POST',signal:controller.signal,
+      headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
+      body:JSON.stringify({action:'stream',code:state.code,token:state.token})
+    })
+    if(response.status===400){
+      sessionStorage.removeItem(state.code)
+      state.end=true
+      $('controls').hidden=$('start').hidden=true
+      $('live').textContent='방이 만료됐어요.'
+      return
+    }
+    if(response.status===429) retryAfter=Date.now()+(Number(response.headers.get('Retry-After'))||10)*1000
+    if(!response.ok) throw Error()
+    for await(const line of dataLines(response.body,reset)){
+      if(connection!==controller) return
+      delay=1000
+      $('live').textContent='● 실시간 연결됨'
+      render(JSON.parse(line))
+      if(state.end) return
+    }
+  }catch{
+    // Network interruptions and function timeouts reconnect below.
+  }finally{
+    clearTimeout(watchdog)
+    controller.abort()
+    if(connection===controller){
+      connection=null
+      if(!state.end && !document.hidden){
+        $('live').textContent='다시 연결 중…'
+        retryAfter=Math.max(retryAfter,Date.now()+delay+Math.random()*500)
+        delay=Math.min(30000,delay*2)
+        connect()
+      }
+    }
+  }
 }
 async function send(action,extra={}){
   if(busy) return
   busy=true
-  clearTimeout(timer)
   $('submit').disabled=$('enter').disabled=true
   try{
     const response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -108,7 +165,6 @@ async function send(action,extra={}){
     if(response.status===204) return
     if(response.status===429){
       const seconds=Number(response.headers.get('Retry-After'))||5
-      if(action==='poll') retryPoll=Date.now()+seconds*1000
       return message(seconds+'초 후 다시 시도하세요.')
     }
     const data=await response.json()
@@ -121,7 +177,7 @@ async function send(action,extra={}){
     }
     render(data)
   }catch{message('연결을 확인해 주세요.')}
-  finally{busy=false;$('enter').disabled=false;updateSubmit();schedule()}
+  finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
 }
 $('enter').onclick=()=>send(mode,{name:$('name').value,code:$('code').value.trim().toUpperCase(),id:$('list').value})
 $('start').onclick=()=>send('start')
@@ -131,7 +187,9 @@ $('copy').onclick=async()=>{
   catch{message('주소창의 링크를 공유하세요.')}
 }
 $('leave').onclick=()=>location.assign('/')
-document.onvisibilitychange=()=>{if(!document.hidden&&state&&!state.end)send('poll');else schedule()}
+document.onvisibilitychange=()=>document.hidden?disconnect():connect()
+window.addEventListener('pagehide',disconnect)
+window.addEventListener('pageshow',connect)
 try{
   rows=await (await fetch('/characters.json')).json()
   search()

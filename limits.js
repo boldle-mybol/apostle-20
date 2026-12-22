@@ -20,6 +20,10 @@ export async function limitedPlay(body,ip,redis,play){
   if(!['create','join','start','poll','ask','guess'].includes(action)) throw new GameError('잘못된 요청입니다.')
   const key='a20:limit:'+createHash('sha256').update(ip).digest('hex')
   const limits=[[key,60,180]]
+  if(body.stream===true && typeof body.token==='string'){
+    const client=createHash('sha256').update(body.token).digest('hex')
+    limits.push([key+':stream:'+client,60,8])
+  }
   if(action==='create') limits.push([key+':create',600,5])
   if(action==='join') limits.push([key+':join',60,12])
   async function read(room){
