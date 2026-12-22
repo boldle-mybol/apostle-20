@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {channelEvent} from './chat.js'
 import {play} from './game.js'
 import {dataLines} from './public/events.js'
@@ -20,10 +21,13 @@ export async function stream(res,session,store,listen=subscribe){
   const stop=()=>controller.abort()
   if(res.destroyed) return
   res.once('close',stop)
-  const deadline=setTimeout(stop,270000)
+  let rotating=false
+  const deadline=setTimeout(()=>{rotating=true;stop()},270000)
   const startup=setTimeout(stop,10000)
   const {code,token}=session
-  let version=0,revealTimer
+  const link=session.host?randomUUID():null
+  let version=0,refreshTimer,renewTimer,renewing,registered=false
+  const hostEvent=type=>play({action:'poll',code,token},store,Date.now(),{type,id:link})
   res.setHeader('Content-Type','text/event-stream; charset=utf-8')
   res.setHeader('Cache-Control','no-cache, no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
@@ -33,14 +37,16 @@ export async function stream(res,session,store,listen=subscribe){
     if(!res.write('data: '+JSON.stringify(data)+'\n\n')) stop()
   }
   async function refresh(){
-    const view=await play({action:'poll',code,token,version},store)
-    if(!view || view.version<=version || controller.signal.aborted) return
-    version=view.version
-    clearTimeout(revealTimer)
-    if(view.revealIn){
-      const delay=Math.max(1,view.history.at(-1).revealAt-Date.now()+1)
-      revealTimer=setTimeout(()=>refresh().catch(stop),delay)
+    const view=await play({action:'poll',code,token},store)
+    if(view.version<version || controller.signal.aborted) return
+    clearTimeout(refreshTimer)
+    if(view.end) clearInterval(renewTimer)
+    const next=Math.min(view.hostCheckAt??Infinity,view.revealIn?view.history.at(-1).revealAt:Infinity)
+    if(Number.isFinite(next)){
+      refreshTimer=setTimeout(()=>refresh().catch(stop),Math.max(1,next-Date.now()+1))
     }
+    if(view.version===version) return
+    version=view.version
     write(view)
   }
   try{
@@ -48,6 +54,13 @@ export async function stream(res,session,store,listen=subscribe){
     for await(const event of listen('a20-'+code,controller.signal)){
       clearTimeout(startup)
       if(controller.signal.aborted) break
+      if(event==='subscribe' && link && !session.end){
+        await hostEvent('open')
+        registered=true
+        renewTimer=setInterval(()=>{
+          if(!renewing) renewing=hostEvent('renew').catch(stop).finally(()=>{renewing=null})
+        },15000)
+      }
       if(event.chat){
         write(event)
       }else{
@@ -62,12 +75,17 @@ export async function stream(res,session,store,listen=subscribe){
   }catch(e){
     if(!controller.signal.aborted) console.warn('SSE disconnected',e.name)
   }finally{
-    clearTimeout(revealTimer)
+    clearTimeout(refreshTimer)
+    clearInterval(renewTimer)
     clearInterval(heartbeat)
     clearTimeout(startup)
     clearTimeout(deadline)
     res.off('close',stop)
     stop()
+    if(registered){
+      await renewing
+      try{await hostEvent(rotating?'rotate':'close')}catch{ /* The lease also expires if the store is unavailable. */ }
+    }
     if(!res.destroyed) res.end()
   }
 }

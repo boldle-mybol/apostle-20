@@ -24,3 +24,38 @@ export function entry(input){
   }
   return token?{action:'poll',code,token}:{action:'join',code}
 }
+
+// Resolve the room first so a saved host or guest session is never overwritten.
+export async function joinRandom(request){
+  for(let attempt=0;attempt<3;attempt++){
+    const match=await request({action:'random'})
+    if(!match.ok) return match
+    const {code}=await match.json()
+    const session=entry(code)
+    const response=await request({...session,randomJoin:true})
+    if(response.status===400){
+      if(session.token) forget(code)
+      continue
+    }
+    if(session.token && response.ok){
+      const view=await response.clone().json()
+      if(view.end || view.hostReturnIn) continue
+    }
+    return response
+  }
+  return Response.json({error:'방 상태가 바뀌었어요. 다시 시도해 주세요.'},{status:400})
+}
+
+export async function confirmLeave(state,request,confirm=window.confirm.bind(window)){
+  if(!state.host || state.end) return true
+  if(!confirm('지금 나가면 게임이 즉시 종료되고 정답이 공개됩니다. 나가시겠어요?')) return false
+  let response,data
+  try{
+    response=await request({action:'leave',code:state.code,token:state.token})
+    data=await response.json()
+  }catch{
+    throw Error('게임 종료 여부를 확인하지 못했어요. 연결을 확인해 주세요.')
+  }
+  if(!response.ok || !data.end) throw Error(data.error||'종료하지 못했어요. 다시 시도해 주세요.')
+  return true
+}

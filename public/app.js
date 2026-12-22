@@ -1,4 +1,4 @@
-import {remember,forget,entry} from './session.js'
+import {remember,forget,entry,joinRandom,confirmLeave} from './session.js'
 import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
 import {labels,titles,replies,autoFields,remaining,pending,hasAttributeKeyword} from './schema.js'
@@ -122,11 +122,26 @@ function showTraits(s){
     return slot
   }), s.denialLimit?'부정 '+s.denials+'회 남음':'부정 꺼짐')
 }
+let hostCountdown
+function showHostStatus(s){
+  clearInterval(hostCountdown)
+  const notice=$('hostAway')
+  notice.hidden=!s.hostReturnIn
+  if(notice.hidden) return
+  const until=Date.now()+s.hostReturnIn
+  function tick(){
+    const seconds=Math.ceil((until-Date.now())/1000)
+    notice.textContent=seconds>0?'방장 연결이 끊겼어요. '+seconds+'초 안에 돌아오지 않으면 게임이 종료돼요.':'게임 종료 확인 중…'
+    if(seconds<=0) clearInterval(hostCountdown)
+  }
+  tick()
+  hostCountdown=setInterval(tick,1000)
+}
 let revealCountdown
 function showPending(s){
   clearInterval(revealCountdown)
-  const item=pending(s.history)
-  $('controls').hidden=s.host||!!s.end||!!item
+  const item=s.end?null:pending(s.history)
+  $('controls').hidden=s.host||!!s.end||!!item||!!s.hostReturnIn
   $('waiting').hidden=!item
   $('replies').replaceChildren()
   if(!item) return
@@ -227,6 +242,7 @@ function render(s){
     pick('guess')
   }else updateFields(s.history)
   showTraits(s)
+  showHostStatus(s)
   showPending(s)
   $('log').replaceChildren(...s.history.filter(h=>!h.revealAt).map((h,i)=>{
     const row=document.createElement('div'),text=document.createElement('span'),result=document.createElement('strong')
@@ -248,7 +264,7 @@ function render(s){
       notifyFeed('log',(h.reply||(h.yes?'예':'아니요'))+' · '+h.question)
     }
   }
-  if(s.host && pending(s.history) && previousState?.history.length!==s.history.length){
+  if(!s.end && s.host && pending(s.history) && previousState?.history.length!==s.history.length){
     $('waiting').scrollIntoView({block:'nearest'})
   }
 }
@@ -261,7 +277,7 @@ function disconnect(){
 }
 function connect(){
   clearTimeout(timer)
-  if(!state||expired||document.hidden||connection) return
+  if(!state||expired||(document.hidden&&!state.host)||connection) return
   timer=setTimeout(receive,Math.max(0,retryAfter-Date.now()))
 }
 async function receive(){
@@ -305,7 +321,7 @@ async function receive(){
     controller.abort()
     if(connection===controller){
       connection=null
-      if(!expired && !document.hidden){
+      if(!expired && (!document.hidden||state.host)){
         $('live').textContent='다시 연결 중…'
         retryAfter=Math.max(retryAfter,Date.now()+delay+Math.random()*500)
         delay=Math.min(30000,delay*2)
@@ -428,15 +444,20 @@ $('chatForm').onsubmit=async e=>{
     setTimeout(()=>{button.disabled=expired},wait)
   }
 }
+function requestGame(body){
+  return fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})
+}
 async function send(action,extra={}){
   if(busy) return
   if((action==='create'||action==='guess')&&!selected) return message('검색 결과에서 사도를 선택하세요.')
   busy=true
-  $('submit').disabled=$('enter').disabled=true
+  $('submit').disabled=$('enter').disabled=$('randomJoin').disabled=true
+  if(action==='random') $('randomJoin').textContent='참여할 방을 찾고 있어요…'
   try{
-    const response=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action,code:state?.code,token:state?.token,version:state?.version,turn:state?.history.length,...extra}),
-      signal:AbortSignal.timeout(10000)})
+    const response=action==='random'?await joinRandom(requestGame):await requestGame({
+      action,code:state?.code,token:state?.token,version:state?.version,turn:state?.history.length,...extra
+    })
     if(response.status===204) return
     if(response.status===429){
       const seconds=Number(response.headers.get('Retry-After'))||5
@@ -453,8 +474,15 @@ async function send(action,extra={}){
     if(action==='manual' && $('question').value===extra.question) $('question').value=''
     render(data)
   }catch{message('연결을 확인해 주세요.')}
-  finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
+  finally{
+    busy=false
+    $('enter').disabled=$('randomJoin').disabled=false
+    $('randomJoin').textContent='랜덤 방 참여'
+    updateSubmit()
+    connect()
+  }
 }
+$('randomJoin').onclick=()=>send('random')
 $('enter').onclick=()=>{
   if(mode==='create'){
     const denialLimit=$('allowDenial').checked?Number($('denialLimit').value):0
@@ -479,7 +507,17 @@ $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}
   catch{message('주소창의 링크를 공유하세요.')}
 }
-$('leave').onclick=()=>location.assign('/')
+$('leave').onclick=async()=>{
+  $('leave').disabled=true
+  try{
+    if(!await confirmLeave(state,requestGame)) return
+  }catch(error){
+    return message(error.message)
+  }finally{
+    $('leave').disabled=false
+  }
+  location.assign('/')
+}
 function sizeRoom(){
   const viewport=window.visualViewport
   if(!viewport) return
@@ -487,12 +525,12 @@ function sizeRoom(){
 }
 window.visualViewport?.addEventListener('resize',sizeRoom)
 sizeRoom()
-document.onvisibilitychange=()=>document.hidden?disconnect():connect()
+document.onvisibilitychange=()=>document.hidden&&!state?.host?disconnect():connect()
 window.addEventListener('pagehide',disconnect)
 window.addEventListener('pageshow',connect)
 try{
   rows=await (await fetch('/characters.json')).json()
   const saved=entry(invite)
   if(saved.token) await send('poll',saved)
-  $('enter').disabled=false
+  $('enter').disabled=$('randomJoin').disabled=false
 }catch{message('사도 데이터를 불러오지 못했어요. 새로고침해 주세요.')}

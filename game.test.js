@@ -71,6 +71,7 @@ test('Vercel handler with simulated Redis REST',async t=>{
     return res.data
   }
   const {code,token}=await request({action:'create',name:'host',id:answer.id})
+  assert.deepEqual(await request({action:'random'}),{code})
   const guest=await request({action:'join',name:'guest',code})
   assert.equal(guest.started,true)
   const view=await request({action:'poll',code,token:guest.token})
@@ -230,8 +231,8 @@ test('paste a room code or invitation URL',()=>{
     assert.equal(roomCode(text),'')
 })
 
-import {entry,remember,forget} from './public/session.js'
-test('reopening by invite or code resumes host and guest without resetting cooldown',async t=>{
+import {entry,remember,forget,joinRandom,confirmLeave} from './public/session.js'
+function mockSessionStorage(t){
   const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
   const data=new Map()
   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
@@ -241,6 +242,9 @@ test('reopening by invite or code resumes host and guest without resetting coold
     if(original) Object.defineProperty(globalThis,'localStorage',original)
     else delete globalThis.localStorage
   })
+}
+test('reopening by invite or code resumes host and guest without resetting cooldown',async t=>{
+  mockSessionStorage(t)
   const store=memory()
   const host=await play({action:'create',id:answer.id},store)
   const {code}=host
@@ -261,6 +265,11 @@ test('reopening by invite or code resumes host and guest without resetting coold
   assert.equal(resumed.host,true)
   assert.equal(resumed.answer,answer.name)
   assert.equal(resumed.players.length,2)
+  const random=await joinRandom(async body=>Response.json(await play(body,store)))
+  const restored=await random.json()
+  assert.equal(restored.token,host.token)
+  assert.equal(restored.host,true)
+  assert.deepEqual(restored.players,resumed.players)
 })
 
 import {labels,replies,remaining,pending,hasAttributeKeyword} from './public/schema.js'
@@ -464,4 +473,168 @@ test('new rooms default to denials off',async()=>{
   const host=await play({action:'create',id:answer.id},memory())
   assert.equal(host.denialLimit,0)
   assert.equal(host.denials,0)
+})
+
+test('random matching excludes finished, full and expired rooms',async t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const store=memory()
+  const pick=()=>play({action:'random'},store)
+  const create=()=>play({action:'create',id:answer.id},store)
+  const join=code=>play({action:'join',code},store)
+  const empty=()=>assert.rejects(pick(),/참여할 수 있는 방이 없어요/)
+  await empty()
+  const full=await create()
+  for(let i=0;i<49;i++) await join(full.code)
+  assert.deepEqual(await pick(),{code:full.code})
+  const last=await join(full.code)
+  await sendChat(last,'만석',store)
+  await empty()
+  const ended=await create()
+  const guest=await join(ended.code)
+  const active=await create()
+  assert.ok([ended.code,active.code].includes((await pick()).code))
+  await play({action:'guess',turn:0,id:answer.id,token:guest.token,code:ended.code},store)
+  await sendChat(guest,'종료',store)
+  assert.deepEqual(await pick(),{code:active.code})
+  const player=await join(active.code)
+  now+=30000
+  await sendChat(player,'연장',store)
+  now+=6000
+  await empty()
+})
+
+test('random join retries a room that filled before entry and stops on no match',async t=>{
+  mockSessionStorage(t)
+  const actions=[]
+  const result=await joinRandom(async body=>{
+    actions.push(body.action)
+    if(body.action==='random') return Response.json({code:actions.length===1?'AAAA1111':'BBBB2222'})
+    if(body.code==='AAAA1111') return Response.json({error:'만석'},{status:400})
+    return Response.json({code:body.code,host:false})
+  })
+  assert.deepEqual(actions,['random','join','random','join'])
+  assert.deepEqual(await result.json(),{code:'BBBB2222',host:false})
+  const empty=Response.json({error:'빈 방 없음'},{status:400})
+  assert.equal(await joinRandom(async()=>empty),empty)
+})
+
+test('host leave ends immediately, exposes denied answer and rejects further turns',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id,denialLimit:1},store)
+  const {code}=host
+  const guest=await play({action:'join',code},store)
+  const move=(who,action,extra={})=>play({code,action,token:who.token,...extra},store)
+  await assert.rejects(move(guest,'leave'),/방장만/)
+  await move(guest,'ask',{turn:0,field:'race',value:answer.attributes.race})
+  await move(host,'deny',{turn:1})
+  const ended=await move(host,'leave')
+  assert.match(ended.end,/방장이 나가서/)
+  const result=await move(guest,'poll')
+  assert.equal(result.answer,answer.name)
+  assert.equal(result.revealIn,0)
+  assert.equal(result.history[0].denied,true)
+  assert.equal(result.hostReturnIn,0)
+  await assert.rejects(move(guest,'guess',{turn:1,id:answer.id}))
+  await assert.rejects(play({action:'random'},store))
+})
+
+test('host tab close, reconnect, timeout and random matching',async t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const {code}=host
+  const guest=await play({action:'join',code},store)
+  const hostLink=(type,id)=>play({action:'poll',code,token:host.token},store,now,{type,id})
+  const poll=()=>play({action:'poll',code,token:guest.token},store)
+  const random=()=>play({action:'random'},store)
+  await hostLink('open','first')
+  await hostLink('open','second')
+  await hostLink('close','first')
+  assert.equal((await poll()).hostReturnIn,0)
+  await hostLink('close','second')
+  assert.equal((await poll()).hostReturnIn,120000)
+  await assert.rejects(random())
+  await assert.rejects(play({action:'join',code,randomJoin:true},store))
+  await assert.rejects(play({action:'guess',turn:0,id:answer.id,code,token:guest.token},store),/돌아올/)
+  now+=119999
+  assert.equal((await poll()).hostReturnIn,1)
+  await hostLink('open','third')
+  assert.equal((await poll()).hostReturnIn,0)
+  assert.deepEqual(await random(),{code})
+  await play({action:'manual',turn:0,code,token:guest.token,question:'지도자인가요?'},store)
+  await hostLink('close','third')
+  now+=120000
+  const ended=await hostLink('open','late')
+  assert.match(ended.end,/120초/)
+  const result=await poll()
+  assert.equal(result.answer,answer.name)
+  assert.equal(result.history[0].reply,'미답변')
+  assert.equal(result.hostReturnIn,0)
+  await assert.rejects(random())
+})
+
+test('SSE close, reconnect and explicit host exit reach listeners', {timeout:3000},async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const {code}=host
+  const guest=await play({action:'join',code},store)
+  function open(who){
+    const res=Object.assign(new EventEmitter(),{
+      setHeader(){},end(){},write(line){
+        if(line.startsWith('data:')) this.emit('view',JSON.parse(line.slice(5)))
+        return true
+      }
+    })
+    const body={action:'stream',code,token:who.token}
+    res.done=handle({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res,store,store.listen)
+    return res
+  }
+  const h=open(host)
+  await once(h,'view')
+  const g=open(guest)
+  await once(g,'view')
+  const away=once(g,'view')
+  h.emit('close')
+  await h.done
+  const [notice]=await away
+  assert.ok(notice.hostReturnIn>119000)
+  const back=once(g,'view')
+  const h2=open(host)
+  assert.equal((await back)[0].hostReturnIn,0)
+  const end=once(g,'view')
+  await play({action:'leave',code,token:host.token},store)
+  assert.equal((await end)[0].answer,answer.name)
+  h2.emit('close')
+  g.emit('close')
+  await Promise.all([g.done,h2.done])
+})
+
+test('only an active host sees the exit warning and cancellation makes no request',async()=>{
+  const host={code:'12345678',token:'host',host:true}
+  const calls=[]
+  const request=async body=>{calls.push(body);return Response.json({end:'종료'})}
+  assert.equal(await confirmLeave(host,request,text=>{
+    assert.match(text,/즉시 종료.*정답이 공개/)
+    return false
+  }),false)
+  assert.equal(await confirmLeave({...host,host:false},request,assert.fail),true)
+  assert.equal(await confirmLeave({...host,end:'종료'},request,assert.fail),true)
+  assert.deepEqual(calls,[])
+  assert.equal(await confirmLeave(host,request,()=>true),true)
+  assert.deepEqual(calls,[{action:'leave',code:host.code,token:host.token}])
+  await assert.rejects(confirmLeave(host,async()=>Response.json({error:'실패'},{status:400}),()=>true),/실패/)
+})
+
+test('lost host heartbeat triggers a grace period even without a close event',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store,0)
+  const guest=await play({action:'join',code:host.code},store,0)
+  const poll=(who,now,type)=>play({action:'poll',token:who.token,code:host.code},store,now,type?{type,id:'host'}:null)
+  await poll(host,0,'open')
+  await poll(host,15000,'renew')
+  assert.equal((await poll(guest,35000)).hostReturnIn,0)
+  assert.equal((await poll(guest,50000)).hostReturnIn,120000)
+  assert.equal((await poll(guest,170000)).answer,answer.name)
 })

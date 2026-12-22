@@ -9,9 +9,11 @@
 <section id="home">
 <div class="hero"><div class="mark">?</div><h1>사도 스무고개</h1>
 <p>방장이 고른 사도를 함께 찾아보세요.<br>종족·성격·역할·공격 방식·배치열은 각각 2번씩 물을 수 있어요.<br>속성 질문과 답은 5초 뒤 공개돼요. 방장이 ‘부정’을 켜면 게임당 1~3번 답을 뒤집을 수 있어요. 게임이 끝나면 부정한 질문과 실제 답이 빨간색으로 표시돼요.<br>질문과 정답 도전은 모두 1회씩 사용해요.<br>마지막 1회는 정답 도전만 가능해요.</p></div>
+<button id="randomJoin" disabled>랜덤 방 참여</button>
+<p class="randomHint">방 코드 없이 진행 중인 게임에 바로 참여해요.</p>
 <article>
 <nav><button id="create">방 만들기</button><button id="join">참여하기</button></nav>
-<p>닉네임은 입장할 때 무작위로 정해져요.</p>
+<p>닉네임은 입장할 때 무작위로 정해져요. 모든 방은 랜덤 참여가 가능해요.</p>
 <label id="invite">방 코드<input id="code" maxlength="8" placeholder="8자리 코드 또는 초대 링크 붙여넣기"></label>
 <div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
 <div id="matches" hidden></div><p id="info"></p></div>
@@ -31,6 +33,7 @@
 <details><summary id="count"></summary><p id="names"></p><button id="leave">나가기</button></details>
 <article>
 <strong id="status"></strong>
+<p id="hostAway" hidden></p>
 <progress max="20" value="0"></progress>
 <p id="denialNotice" hidden></p>
 <p id="answer"></p>

@@ -123,3 +123,8 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
 #allowDenial:checked::before{transform:translateX(18px)}
 #denialLimit{width:auto;margin:0;padding:7px;font-size:16px;background:white}
 #limitLabel:has(:disabled){opacity:.5}
+
+#randomJoin{background:#ffde7a;border:2px solid #212841;box-shadow:0 3px #212841;font-size:17px;padding:13px;border-radius:16px}
+#randomJoin:not(:disabled):active{transform:translateY(2px);box-shadow:0 1px #212841}
+.randomHint{text-align:center;margin:10px 0 20px;font-size:14px}
+#hostAway{margin:8px 0;padding:10px 12px;border-radius:10px;background:#ffebe7;color:#982c24;font-weight:700}

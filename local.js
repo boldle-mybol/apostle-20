@@ -1,3 +1,4 @@
+import {pickRoom,saveRoom} from './rooms.js'
 import {appendChat,channelEvent} from './chat.js'
 import {EventEmitter,on} from 'node:events'
 // Local preview only. Vercel calls api/game.js directly.
@@ -7,6 +8,7 @@ import {handle} from './api/game.js'
 import {guard} from './limits.js'
 export function memory(){
   const rooms=new Map()
+  const available=new Map()
   const counters=new Map()
   const chats=new Map()
   const bus=new EventEmitter().setMaxListeners(0)
@@ -35,14 +37,18 @@ export function memory(){
       }
       return args[count+1]==='create'?0:rooms.get(room)
     }
-    if(op==='SET'){
-      if(rooms.has(key)) return null
-      rooms.set(key,args[0])
-    }else if(op==='EVAL'){
-      const [,room,,expected,next,channel]=args
-      if(rooms.get(room)!==expected) return 0
+    if(op==='EVAL' && key===pickRoom){
+      const [,,now,draw]=args
+      for(const [id,expires] of available) if(expires<=now) available.delete(id)
+      return [...available.keys()][Math.floor(draw*available.size/2**32)]??null
+    }
+    if(op==='EVAL' && key===saveRoom){
+      const [,room,,,expected,next,channel,,,status,,expires,mode]=args
+      if((rooms.get(room)??'')!==expected) return 0
       rooms.set(room,next)
-      bus.emit(channel)
+      if(status==='open') available.set(room,expires)
+      else available.delete(room)
+      if(expected && mode!=='silent') bus.emit(channel)
     }else throw Error(op)
     return 'OK'
   }
