@@ -29,3 +29,9 @@ progress{width:100%;accent-color:#5741cc}
 #matches button{display:block;text-align:left;border:0;background:white;border-radius:0}
 #matches button:hover,#matches button:focus{background:#eeeaff}
 #myName{font-weight:700;margin:8px 0}
+#replies{display:flex;flex-wrap:wrap;gap:8px}
+#replies button{width:auto;flex:1 0 auto}
+#pendingQuestion,.row span{overflow-wrap:anywhere;min-width:0;unicode-bidi:plaintext}
+.row .neutral{color:#5741cc}
+#controls nav button{padding-inline:3px}
+@media(max-width:390px){#options{flex-direction:column;gap:0}#controls nav{gap:4px}#controls nav button{font-size:13px}}

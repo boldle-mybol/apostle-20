@@ -1,6 +1,6 @@
 import {randomBytes,randomUUID,randomInt} from 'node:crypto'
 import rows from './data/characters/characters.json' with {type:'json'}
-import {validate,labels,titles} from './public/schema.js'
+import {validate,labels,titles,replies,autoFields,remaining,pending} from './public/schema.js'
 const db = validate(rows)
 const traits=[
   ['졸린', '용감한', '신난', '느긋한', '엉뚱한', '씩씩한', '부지런한', '조용한', '유쾌한', '당당한'],
@@ -52,22 +52,42 @@ export async function play(b,redis,now=Date.now()) {
     check(db.has(id),'사도를 선택하세요.')
     room.answer=db.get(id)
     room.started=true
-  } else if (action==='ask'||action==='guess') {
-    check(!host && !room.end,'지금은 제출할 수 없어요.')
+  } else if(action==='reply'){
+    const question=pending(room.history)
+    check(host && !room.end && question,'방장만 대기 중인 질문에 답할 수 있어요.')
+    check(b.turn===room.history.length,'이미 처리된 질문입니다.')
+    check(replies.includes(b.reply),'답변을 선택하세요.')
+    question.reply=b.reply
+  } else if (['ask','manual','guess'].includes(action)) {
+    check(!host && !room.end && room.history.length<20,'지금은 제출할 수 없어요.')
+    check(!pending(room.history),'방장의 답변을 기다려 주세요.')
     check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
+    check(room.history.length<19 || action==='guess','마지막 기회에는 사도만 지목할 수 있어요.')
     const wait=(me.nextMove || 0)-now
     if(wait>0) throw new RateError(Math.ceil(wait/1000))
-    const guess=action==='guess'
-    if (guess) check(db.has(id))
-    else check(typeof field==='string' && Object.hasOwn(labels,field) && typeof value==='string' && Object.hasOwn(labels[field],value))
-    const question=guess?'정답 · '+db.get(id).name:titles[field]+' · '+labels[field][value]
-    check(!room.history.some(h=>h.question===question),'이미 확인한 내용입니다.')
-    const yes=guess?room.answer.id===id:room.answer.attributes[field]===value
+    const entry={name:me.name,kind:action}
+    if(action==='guess'){
+      check(db.has(id),'사도를 선택하세요.')
+      entry.question='정답 · '+db.get(id).name
+      entry.yes=room.answer.id===id
+    }else if(action==='ask'){
+      check(autoFields.includes(field) && typeof value==='string' && Object.hasOwn(labels[field],value),'종족과 성격만 자동 질문할 수 있어요.')
+      check(remaining(room.history,field)>0,titles[field]+' 질문을 두 번 모두 사용했어요.')
+      entry.field=field
+      entry.question=titles[field]+' · '+labels[field][value]
+      entry.yes=room.answer.attributes[field]===value
+    }else{
+      check(typeof b.question==='string' && b.question.trim() && b.question.length<=120,'질문을 1~120자로 입력하세요.')
+      entry.question=b.question.trim().replace(/\s+/g,' ')
+    }
+    check(!room.history.some(h=>h.question===entry.question && (h.kind==='manual')===(action==='manual')),'이미 확인한 내용입니다.')
     me.nextMove=now+5000
-    room.history.push({name:me.name,question,yes})
-    if (guess && yes) room.end=me.name+' 님이 맞혔어요!'
-    else if (room.history.length===20) room.end='20번의 기회를 모두 썼어요.'
+    room.history.push(entry)
+    if(action==='guess' && entry.yes) room.end=me.name+' 님이 맞혔어요!'
   } else check(['join','poll'].includes(action))
+  if(!room.end && room.history.length===20 && !pending(room.history)){
+    room.end='20번의 기회를 모두 썼어요.'
+  }
   if (action!=='poll') {
     room.version++
     const next=JSON.stringify(room)

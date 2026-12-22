@@ -22,3 +22,16 @@ export function validate(rows) {
   }
   return map
 }
+
+export const replies=['예','아니요','애매해요','모르겠어요','답변 불가']
+export const autoFields=['race','personality']
+export function remaining(history,field){
+  // Include older rooms whose automatic questions only stored the display text.
+  const used=history.filter(h=>h.field===field ||
+    (!h.kind && h.question.startsWith(titles[field]+' · '))).length
+  return Math.max(0,2-used)
+}
+export function pending(history){
+  const last=history.at(-1)
+  return last?.kind==='manual' && !last.reply ? last : null
+}

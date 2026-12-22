@@ -1,7 +1,7 @@
 import {remember,forget,entry} from './session.js'
 import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
-import {labels,titles} from './schema.js'
+import {labels,titles,replies,autoFields,remaining,pending} from './schema.js'
 const $=id=>document.getElementById(id)
 const invite=roomCode(new URLSearchParams(location.search).get('room')||'')
 let state,rows=[],mode,move,busy=false,timer,notice
@@ -26,8 +26,10 @@ function setup(action){
 function pick(action){
   move=action
   tabs('ask','guess',move)
-  $('options').hidden=move==='guess'
-  $('picker').hidden=move==='ask'
+  $('manual').classList.toggle('active',move==='manual')
+  $('options').hidden=move!=='ask'
+  $('custom').hidden=move!=='manual'
+  $('picker').hidden=move!=='guess'
   updateSubmit()
 }
 let until=0, countdown
@@ -40,7 +42,7 @@ function updateSubmit(){
     countdown=setTimeout(updateSubmit,250)
     return
   }
-  $('submit').textContent=move==='ask'?'질문하기 · 1회 사용':'정답 제출 · 1회 사용'
+  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':'질문하기 · 1회 사용'
 }
 let selected
 const input=$('search'), matches=$('matches')
@@ -80,11 +82,42 @@ input.onkeydown=e=>{
 document.addEventListener('click',e=>{
   if(!$('picker').contains(e.target)) matches.hidden=true
 })
-options($('field'),Object.entries(titles))
-$('field').onchange=()=>options($('value'),Object.entries(labels[$('field').value]))
-$('field').onchange()
+function updateFields(history){
+  const previous=$('field').value
+  const available=autoFields.filter(field=>remaining(history,field)>0)
+  options($('field'),available.map(field=>[field,titles[field]+' · '+remaining(history,field)+'회 남음']))
+  if(available.includes(previous)) $('field').value=previous
+  $('ask').disabled=!available.length
+  if(!available.length && move==='ask') pick('manual')
+  if(available.length) $('field').onchange()
+}
+$('field').onchange=()=>{
+  const field=$('field').value
+  const previous=$('value').value
+  const choices=Object.entries(labels[field]).filter(([,name])=>
+    !state.history.some(h=>h.kind!=='manual' && h.question===titles[field]+' · '+name))
+  options($('value'),choices)
+  if(choices.some(([code])=>code===previous)) $('value').value=previous
+}
+function showPending(s){
+  const item=pending(s.history)
+  $('controls').hidden=s.host||!!s.end||!!item
+  $('waiting').hidden=!item
+  $('replies').replaceChildren()
+  if(!item) return
+  $('pendingTitle').textContent=s.host?'답변을 선택하세요':'방장이 답변하는 중이에요'
+  $('pendingQuestion').textContent=item.name+' · '+item.question
+  if(s.host){
+    for(const reply of replies){
+      const button=document.createElement('button')
+      button.textContent=reply
+      button.onclick=()=>send('reply',{reply,turn:s.history.length})
+      $('replies').append(button)
+    }
+  }
+}
 for(const id of ['create','join']) $(id).onclick=()=>setup(id)
-for(const id of ['ask','guess']) $(id).onclick=()=>pick(id)
+for(const id of ['ask','manual','guess']) $(id).onclick=()=>pick(id)
 $('code').value=invite||''
 // Read the full clipboard before the browser applies maxlength.
 $('code').onpaste=e=>{
@@ -120,13 +153,20 @@ function render(s){
   $('status').textContent=s.end||'공동 기회 '+(20-s.history.length)+'회 남음'
   document.querySelector('progress').value=s.history.length
   $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):'질문과 추측은 모두가 공유해요.'
-  $('controls').hidden=s.host||!!s.end
+  const finalTurn=s.history.length===19 && !pending(s.history) && !s.end
+  $('actions').hidden=finalTurn
+  if(finalTurn){
+    $('status').textContent='마지막 1회 · 정답 도전만 가능해요'
+    if(move!=='guess') choose(null)
+    pick('guess')
+  }else updateFields(s.history)
+  showPending(s)
   $('log').replaceChildren(...s.history.map((h,i)=>{
     const row=document.createElement('div'),text=document.createElement('span'),result=document.createElement('strong')
     row.className='row'
-    text.textContent=(i+1)+'. '+h.name+' › '+h.question+'?'
-    result.textContent=h.yes?'예':'아니요'
-    result.className=h.yes?'yes':''
+    text.textContent=(i+1)+'. '+h.name+' › '+h.question+(h.kind==='manual'?'':'?')
+    result.textContent=h.kind==='manual'?(h.reply||'답변 대기'):(h.yes?'예':'아니요')
+    result.className=result.textContent==='예'?'yes':result.textContent==='아니요'?'':'neutral'
     row.append(text,result)
     return row
   }).reverse())
@@ -163,7 +203,7 @@ async function receive(){
     if(response.status===400){
       forget(state.code)
       state.end=true
-      $('controls').hidden=true
+      $('controls').hidden=$('waiting').hidden=true
       $('live').textContent='방이 만료됐어요.'
       return
     }
@@ -214,6 +254,7 @@ async function send(action,extra={}){
       }
       return message(data.error)
     }
+    if(action==='manual' && $('question').value===extra.question) $('question').value=''
     render(data)
   }catch{message('연결을 확인해 주세요.')}
   finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
@@ -224,7 +265,11 @@ $('enter').onclick=()=>{
   if(!request.code) return message('8자리 방 코드를 확인하세요.')
   return send(request.action,request)
 }
-$('submit').onclick=()=>send(move,{field:$('field').value,value:$('value').value,id:selected?.id})
+$('submit').onclick=()=>{
+  if(move==='manual') return send(move,{question:$('question').value})
+  if(move==='guess') return send(move,{id:selected?.id})
+  return send(move,{field:$('field').value,value:$('value').value})
+}
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}
   catch{message('주소창의 링크를 공유하세요.')}

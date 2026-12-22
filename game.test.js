@@ -29,7 +29,7 @@ async function setup(){
 }
 test('shared room, private answer, simultaneous moves and late join',async()=>{
   const {call,a,b,host}=await setup()
-  const q={turn:0,field:'role',value:answer.attributes.role}
+  const q={turn:0,field:'race',value:answer.attributes.race}
   await assert.rejects(call(host,'ask',q))
   await assert.rejects(call(null,'poll'))
   await assert.rejects(call(a,'ask',{...q,value:'invalid'}))
@@ -210,7 +210,7 @@ test('room starts on creation and first guest can ask immediately',async()=>{
   assert.equal(host.history.length,0)
   const {code}=host
   const {token}=await play({action:'join',code},redis)
-  const view=await play({action:'ask',code,token,turn:0,field:'role',value:answer.attributes.role},redis)
+  const view=await play({action:'ask',code,token,turn:0,field:'race',value:answer.attributes.race},redis)
   assert.equal(view.history.length,1)
   assert.equal(view.history[0].yes,true)
 })
@@ -254,4 +254,60 @@ test('reopening by invite or code resumes host and guest without resetting coold
   assert.equal(resumed.host,true)
   assert.equal(resumed.answer,answer.name)
   assert.equal(resumed.players.length,2)
+})
+
+import {labels,replies,remaining,pending} from './public/schema.js'
+
+test('shared automatic question quotas are independent and enforced server-side',async()=>{
+  const {call,a,b}=await setup()
+  for(const field of ['role','position','attackType']){
+    await assert.rejects(call(a,'ask',{turn:0,field,value:answer.attributes[field]}),/종족과 성격/)
+  }
+  let turn=0
+  for(const field of ['race','personality']){
+    const [first,second,third]=Object.keys(labels[field])
+    await call(a,'ask',{turn:turn++,field,value:first})
+    const view=await call(b,'ask',{turn:turn++,field,value:second})
+    assert.equal(remaining(view.history,field),0)
+    await assert.rejects(call(a,'ask',{turn,field,value:third}),/두 번/)
+  }
+  assert.equal((await call(b,'poll')).history.length,4)
+})
+
+test('only host can reply once, all five choices sync without consuming extra turns',async()=>{
+  const {call,a,b,host}=await setup()
+  assert.deepEqual(replies,['예','아니요','애매해요','모르겠어요','답변 불가'])
+  for(const question of ['  ','가'.repeat(121),null]){
+    await assert.rejects(call(a,'manual',{turn:0,question}))
+  }
+  for(const [i,reply] of replies.entries()){
+    const question='직접 질문 '+i
+    const turn=i+1
+    const view=await call(a,'manual',{turn:i,question})
+    assert.equal(pending(view.history).question,question)
+    assert.equal(view.answer,undefined)
+    await assert.rejects(call(b,'reply',{turn,reply}))
+    await assert.rejects(call(host,'reply',{turn,reply:'기타'}))
+    await assert.rejects(call(host,'reply',{turn:i,reply}))
+    await assert.rejects(call(b,'guess',{turn,id:answer.id}),/기다려/)
+    await call(host,'reply',{turn,reply})
+    await assert.rejects(call(host,'reply',{turn,reply}))
+    const after=await call(b,'poll')
+    assert.equal(after.history.length,turn)
+    assert.equal(after.history.at(-1).reply,reply)
+    assert.equal(pending(after.history),null)
+  }
+})
+
+test('after manual question 19, only a character guess can use turn 20',async()=>{
+  const {call,a,b,host}=await setup()
+  for(let turn=0;turn<18;turn++) await call(a,'guess',{turn,id:others[turn].id})
+  await call(b,'manual',{turn:18,question:'전열인가요?'})
+  await assert.rejects(call(a,'guess',{turn:19,id:answer.id}),/기다려/)
+  await call(host,'reply',{turn:19,reply:'모르겠어요'})
+  await assert.rejects(call(a,'ask',{turn:19,field:'race',value:answer.attributes.race}),/마지막/)
+  await assert.rejects(call(b,'manual',{turn:19,question:'마법인가요?'}),/마지막/)
+  const win=await call(a,'guess',{turn:19,id:answer.id})
+  assert.equal(win.history.length,20)
+  assert.match(win.end,/맞혔어요/)
 })
