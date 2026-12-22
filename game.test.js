@@ -17,7 +17,8 @@ test('schema',()=>{
 async function setup(){
   const redis=memory()
   const host=await play({action:'create',name:'방장',id:answer.id},redis)
-  const call=(who,action,opts={})=>play({token:who?.token,code:host.code,action,...opts},redis)
+  let time=0
+  const call=(who,action,opts={})=>play({token:who?.token,code:host.code,action,...opts},redis,time+=5000)
   const a=await call(null,'join',{name:'가'})
   const b=await call(null,'join',{name:'나'})
   assert(!JSON.stringify(a).includes(answer.name))
@@ -60,12 +61,12 @@ test('Vercel handler with simulated Redis REST',async t=>{
   const redis=memory()
   t.mock.method(globalThis,'fetch',async (_,opts)=>{
     const cmd=JSON.parse(opts.body)
-    if(cmd[0]==='EVAL') assert.equal(cmd[2],1)
+
     return Response.json({result:await redis(...cmd)})
   })
   async function request(body,status=200){
     const res={code:200,setHeader(){},status(n){this.code=n;return this},json(v){this.data=v},end(){}}
-    await handler({method:'POST',headers:{'content-type':'application/json'},body},res)
+    await handler({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res)
     assert.equal(res.code,status)
     return res.data
   }
@@ -78,4 +79,43 @@ test('Vercel handler with simulated Redis REST',async t=>{
   await request({action:'guess',code,token:guest.token,turn:0,id:'unknown'},400)
   const end=await request({action:'guess',code,token:guest.token,turn:0,id:answer.id})
   assert.equal(end.answer,answer.name)
+})
+
+import {handle} from './api/game.js'
+import {Readable} from 'node:stream'
+test('cooldown allows polling another player’s move',async()=>{
+  const redis=memory()
+  const {code,token}=await play({action:'create',name:'host',id:answer.id},redis)
+  const run=(who,action,opts={},now=10000)=>play({code,token:who?.token,action,...opts},redis,now)
+  const a=await run(null,'join',{name:'a'})
+  const b=await run(null,'join',{name:'b'})
+  await run({token},'start')
+  await run(a,'guess',{turn:0,id:others[0].id})
+  await assert.rejects(run(a,'guess',{turn:1,id:answer.id},14999),/1초/)
+  await run(b,'guess',{turn:1,id:others[1].id},11000)
+  const s=await run(a,'poll',{},12000)
+  assert.equal(s.history.length,2)
+  assert.equal(s.cooldown,3000)
+  assert.equal((await run(a,'guess',{turn:2,id:answer.id},15000)).answer,answer.name)
+})
+test('IP budgets, body limit and retry header',async()=>{
+  const store=memory()
+  async function post(data,ip='192.0.2.1'){
+    const req=Readable.from([JSON.stringify(data)])
+    req.method='POST'
+    req.headers={'content-type':'application/json','x-vercel-forwarded-for':ip}
+    const res={code:200,setHeader(k,v){this[k]=v},status(n){this.code=n;return this},json(v){this.data=v},end(){}}
+    await handle(req,res,store)
+    return res
+  }
+  assert.equal((await post({name:'한'.repeat(800)})).code,413)
+  const create={action:'create',name:'방장',id:answer.id}
+  const {code,token}=(await post(create)).data
+  for(let i=1;i<5;i++) assert.equal((await post(create)).code,200)
+  const blocked=await post(create)
+  assert.equal(blocked.code,429)
+  assert.ok(Number(blocked['Retry-After'])>0)
+  assert.equal((await post(create,'192.0.2.2')).code,200)
+  for(let i=0;i<13;i++) assert.equal((await post({action:'join',code,name:String(i)})).code,i<12?200:429)
+  for(let i=0;i<181;i++) assert.equal((await post({action:'poll',code,token},'192.0.2.3')).code,i<180?200:429)
 })

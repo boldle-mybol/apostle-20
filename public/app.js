@@ -25,6 +25,18 @@ function pick(action){
   tabs('ask','guess',move)
   $('options').hidden=move==='guess'
   $('picker').hidden=move==='ask'
+  updateSubmit()
+}
+let until=0, countdown
+function updateSubmit(){
+  clearTimeout(countdown)
+  const seconds=Math.ceil((until-Date.now())/1000)
+  $('submit').disabled=busy||seconds>0
+  if(seconds>0){
+    $('submit').textContent=seconds+'초 후 제출 가능'
+    countdown=setTimeout(updateSubmit,250)
+    return
+  }
   $('submit').textContent=move==='ask'?'질문하기 · 1회 사용':'정답 제출 · 1회 사용'
 }
 function search(){
@@ -55,6 +67,8 @@ function render(s){
     sessionStorage.setItem(s.code,s.token)
   }
   state=s
+  until=Date.now()+s.cooldown
+  updateSubmit()
   $('home').hidden=true
   $('room').hidden=false
   $('number').textContent=s.code
@@ -77,9 +91,10 @@ function render(s){
   }).reverse())
   if(!s.history.length) $('log').textContent='아직 질문이 없어요.'
 }
+let retryPoll=0
 function schedule(){
   clearTimeout(timer)
-  if(state&&!state.end&&!document.hidden) timer=setTimeout(()=>send('poll'),state.started?3000:5000)
+  if(state&&!state.end&&!document.hidden) timer=setTimeout(()=>send('poll'),Math.max(retryPoll-Date.now(),until>Date.now()?1000:state.started?3000:5000))
 }
 async function send(action,extra={}){
   if(busy) return
@@ -91,6 +106,11 @@ async function send(action,extra={}){
       body:JSON.stringify({action,code:state?.code,token:state?.token,version:state?.version,turn:state?.history.length,...extra}),
       signal:AbortSignal.timeout(10000)})
     if(response.status===204) return
+    if(response.status===429){
+      const seconds=Number(response.headers.get('Retry-After'))||5
+      if(action==='poll') retryPoll=Date.now()+seconds*1000
+      return message(seconds+'초 후 다시 시도하세요.')
+    }
     const data=await response.json()
     if(!response.ok){
       if(action==='poll'&&response.status===400){
@@ -101,7 +121,7 @@ async function send(action,extra={}){
     }
     render(data)
   }catch{message('연결을 확인해 주세요.')}
-  finally{busy=false;$('submit').disabled=$('enter').disabled=false;schedule()}
+  finally{busy=false;$('enter').disabled=false;updateSubmit();schedule()}
 }
 $('enter').onclick=()=>send(mode,{name:$('name').value,code:$('code').value.trim().toUpperCase(),id:$('list').value})
 $('start').onclick=()=>send('start')

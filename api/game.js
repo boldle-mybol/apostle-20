@@ -1,4 +1,5 @@
-import {play,GameError} from '../game.js'
+import {play,GameError,RateError} from '../game.js'
+import {limitedPlay} from '../limits.js'
 async function redis(...args) {
   const url=process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
   const token=process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN
@@ -8,13 +9,41 @@ async function redis(...args) {
   if (!response.ok || error) throw Error('Redis')
   return result
 }
-export default async function handler(req,res) {
+export default function handler(req,res) {
+  return handle(req,res,redis)
+}
+export async function handle(req,res,store) {
   res.setHeader('Cache-Control','no-store')
-  if (req.method!=='POST' || !req.headers['content-type']?.startsWith('application/json')) return res.status(400).json({error:'JSON POST 필요'})
+  const reject=(status,error)=>res.status(status).json({error})
+  if(req.method!=='POST') return reject(405,'POST 필요')
+  if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json') return reject(415,'JSON 필요')
+  const tooLarge=()=>reject(413,'요청은 2 KiB 이하로 보내세요.')
+  if(Number(req.headers['content-length'])>2048) return tooLarge()
+  let body
   try {
-    const result=await play(req.body,redis)
+    if(req.readable && !req.readableEnded){
+      const parts=[]
+      let size=0
+      for await(const part of req.iterator({destroyOnReturn:false})){
+        size+=Buffer.byteLength(part)
+        if(size>2048) return tooLarge()
+        parts.push(Buffer.from(part))
+      }
+      body=JSON.parse(Buffer.concat(parts).toString())
+    }else{
+      body=req.body
+      if(Buffer.byteLength(JSON.stringify(body))>2048) return tooLarge()
+    }
+  } catch {return reject(400,'JSON 형식을 확인하세요.')}
+  try {
+    const ip=req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress
+    const result=await limitedPlay(body,ip,store,play)
     return result?res.status(200).json(result):res.status(204).end()
   } catch(e) {
-    return e instanceof GameError?res.status(400).json({error:e.message}):res.status(503).json({error:'Redis 연결을 확인하세요.'})
+    if(e instanceof RateError){
+      res.setHeader('Retry-After',String(e.seconds))
+      return reject(429,e.message)
+    }
+    return e instanceof GameError?reject(400,e.message):reject(503,'Redis 연결을 확인하세요.')
   }
 }

@@ -1,11 +1,26 @@
 // Local preview only. Vercel calls api/game.js directly.
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
-import {play,GameError} from './game.js'
+import {handle} from './api/game.js'
+import {guard} from './limits.js'
 export function memory(){
   const rooms=new Map()
+  const counters=new Map()
   return async (op,key,...args)=>{
     if(op==='GET') return rooms.get(key)
+    if(op==='EVAL' && key===guard){
+      const [count,room]=args
+      for(let i=2;i<=count;i++){
+        const k=args[i],offset=count+2*i-2
+        let entry=counters.get(k)
+        if(!entry || entry.until<=Date.now()){
+          entry={n:0,until:Date.now()+args[offset]*1000}
+          counters.set(k,entry)
+        }
+        if(++entry.n>args[offset+1]) return Math.ceil((entry.until-Date.now())/1000)
+      }
+      return args[count+1]==='create'?0:rooms.get(room)
+    }
     if(op==='SET'){
       if(rooms.has(key)) return null
       rooms.set(key,args[0])
@@ -30,12 +45,10 @@ if(import.meta.main || process.argv[1]?.endsWith('/local.js')){
     }
     if(path!=='/api/game'||req.method!=='POST') return res.writeHead(404).end()
     res.setHeader('Content-Type','application/json')
-    try{
-      let body=''
-      for await(const part of req) body+=part
-      const result=await play(JSON.parse(body),redis)
-      if(!result) return res.writeHead(204).end()
-      res.end(JSON.stringify(result))
-    }catch(e){res.writeHead(400).end(JSON.stringify({error:e instanceof GameError?e.message:'요청 오류'}))}
+    delete req.headers['x-vercel-forwarded-for']
+    delete req.headers['x-forwarded-for']
+    res.status=n=>{res.statusCode=n;return res}
+    res.json=data=>res.end(JSON.stringify(data))
+    return handle(req,res,redis)
   }).listen(3000,'127.0.0.1',()=>console.log('http://127.0.0.1:3000'))
 }

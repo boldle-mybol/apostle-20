@@ -3,10 +3,16 @@ import rows from './data/characters/characters.json' with {type:'json'}
 import {validate,labels,titles} from './public/schema.js'
 const db = validate(rows)
 export class GameError extends Error {}
+export class RateError extends GameError {
+  constructor(seconds){
+    super(seconds+'초 후 다시 시도하세요.')
+    this.seconds=seconds
+  }
+}
 function check(ok,message='잘못된 요청입니다.') {
   if (!ok) throw new GameError(message)
 }
-export async function play(b,redis) {
+export async function play(b,redis,now=Date.now()) {
   check(b && typeof b==='object')
   const {action,token,name,id,field,value}=b
   const creating=action==='create'
@@ -35,12 +41,15 @@ export async function play(b,redis) {
   } else if (action==='ask'||action==='guess') {
     check(!host && room.started && !room.end,'지금은 제출할 수 없어요.')
     check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
+    const wait=(me.nextMove || 0)-now
+    if(wait>0) throw new RateError(Math.ceil(wait/1000))
     const guess=action==='guess'
     if (guess) check(db.has(id))
     else check(typeof field==='string' && Object.hasOwn(labels,field) && typeof value==='string' && Object.hasOwn(labels[field],value))
     const question=guess?'정답 · '+db.get(id).name:titles[field]+' · '+labels[field][value]
     check(!room.history.some(h=>h.question===question),'이미 확인한 내용입니다.')
     const yes=guess?room.answer.id===id:room.answer.attributes[field]===value
+    me.nextMove=now+5000
     room.history.push({name:me.name,question,yes})
     if (guess && yes) room.end=me.name+' 님이 맞혔어요!'
     else if (room.history.length===20) room.end='20번의 기회를 모두 썼어요.'
@@ -53,6 +62,6 @@ export async function play(b,redis) {
       await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('set',KEYS[1],ARGV[2],'EX',7200) end return 0",1,key,raw,next)
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
   } else if (room.version===b.version) return null
-  return {code,host,token:me.token,players:room.players.map(p=>p.name),version:room.version,
+  return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,token:me.token,players:room.players.map(p=>p.name),version:room.version,
     started:!!room.started,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }
