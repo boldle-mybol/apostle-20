@@ -138,7 +138,7 @@ function render(s){
     $('target').append($('picker'))
     $('caption').textContent='정답 후보'
     choose(null)
-    pick('ask')
+    pick('manual')
     history.replaceState(null,'','/?room='+s.code)
     if(!remember(s.code,s.token)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
   }
