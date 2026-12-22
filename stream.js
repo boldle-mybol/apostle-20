@@ -25,9 +25,9 @@ export async function stream(res,session,store,listen=subscribe){
   const deadline=setTimeout(()=>{rotating=true;stop()},270000)
   const startup=setTimeout(stop,10000)
   const {code,token}=session
-  const link=session.host?randomUUID():null
+  const link=randomUUID()
   let version=0,refreshTimer,renewTimer,renewing,registered=false
-  const hostEvent=type=>play({action:'poll',code,token},store,Date.now(),{type,id:link})
+  const linkEvent=type=>play({action:'poll',code,token},store,Date.now(),{type,id:link})
   res.setHeader('Content-Type','text/event-stream; charset=utf-8')
   res.setHeader('Cache-Control','no-cache, no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
@@ -40,7 +40,6 @@ export async function stream(res,session,store,listen=subscribe){
     const view=await play({action:'poll',code,token},store)
     if(view.version<version || controller.signal.aborted) return
     clearTimeout(refreshTimer)
-    if(view.end) clearInterval(renewTimer)
     const next=Math.min(view.hostCheckAt??Infinity,view.revealIn?view.history.at(-1).revealAt:Infinity)
     if(Number.isFinite(next)){
       refreshTimer=setTimeout(()=>refresh().catch(stop),Math.max(1,next-Date.now()+1))
@@ -54,11 +53,11 @@ export async function stream(res,session,store,listen=subscribe){
     for await(const event of listen('a20-'+code,controller.signal)){
       clearTimeout(startup)
       if(controller.signal.aborted) break
-      if(event==='subscribe' && link && !session.end){
-        await hostEvent('open')
+      if(event==='subscribe'){
+        await linkEvent('open')
         registered=true
         renewTimer=setInterval(()=>{
-          if(!renewing) renewing=hostEvent('renew').catch(stop).finally(()=>{renewing=null})
+          if(!renewing) renewing=linkEvent('renew').catch(stop).finally(()=>{renewing=null})
         },15000)
       }
       if(event.chat){
@@ -84,7 +83,7 @@ export async function stream(res,session,store,listen=subscribe){
     stop()
     if(registered){
       await renewing
-      try{await hostEvent(rotating?'rotate':'close')}catch{ /* The lease also expires if the store is unavailable. */ }
+      try{await linkEvent(rotating?'rotate':'close')}catch{ /* The lease also expires if the store is unavailable. */ }
     }
     if(!res.destroyed) res.end()
   }

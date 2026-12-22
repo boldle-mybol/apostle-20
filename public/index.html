@@ -43,6 +43,17 @@
 <p id="hostHint" hidden>종족·성격·역할·공격 방식·배치열을 직접 묻는 질문에는 ‘답변 불가’를 누를 수 있어요. 다른 질문에는 사실대로 답해 주세요.</p>
 <div id="replies"></div>
 </div>
+<section id="nextGame" hidden>
+<strong id="nextHost"></strong>
+<div id="hostActions" hidden>
+<div id="nextPicker"></div>
+<button class="primary" id="restart">새 게임 시작</button>
+<div id="handover">
+<select id="successor" aria-label="다음 방장 선택"></select>
+<button id="transfer">방장 인계</button>
+</div>
+</div>
+</section>
 <div id="controls">
 <nav id="actions"><button id="manual">직접 질문</button><button id="ask">속성 질문</button><button id="guess">정답 도전</button></nav>
 <div id="options"><select aria-label="속성" id="field"></select><select aria-label="값" id="value"></select></div>
@@ -64,7 +75,7 @@
 <div id="chat" role="tabpanel" aria-labelledby="chatTab" hidden>
 <h3 id="chatTitle">방 채팅</h3>
 <div id="messages" role="log" aria-label="방 채팅 기록" aria-relevant="additions"></div>
-<p id="chatReadOnly" hidden>방장은 채팅을 읽을 수만 있어요.</p>
+<p id="chatReadOnly" hidden>방장은 게임이 끝나면 채팅을 보낼 수 있어요.</p>
 <form id="chatForm" hidden>
 <input id="chatInput" aria-label="채팅 메시지" placeholder="메시지 입력 (최대 100자)" autocomplete="off" required>
 <button id="chatSend" class="primary">전송</button>

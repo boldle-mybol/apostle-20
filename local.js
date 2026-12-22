@@ -15,8 +15,10 @@ export function memory(){
   const store=async (op,key,...args)=>{
     if(op==='LRANGE') return [...(chats.get(key)||[])]
     if(op==='EVAL' && key===appendChat){
-      const [,room,list,limit,json,channel,payload]=args
+      const [,room,list,limit,json,channel,payload,,round,hostName]=args
       if(!rooms.has(room)) return -1
+      const current=JSON.parse(rooms.get(room))
+      if((current.round??1)!==round || current.players[0].name!==hostName) return -2
       if(counters.get(limit)?.until>Date.now()) return 0
       counters.set(limit,{until:Date.now()+1000})
       chats.set(list,[...(chats.get(list)||[]),json].slice(-50))

@@ -181,8 +181,8 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   await move(c,'guess',{turn:2,id:answer.id})
   assert.equal((await end)[0].answer,answer.name)
   const delivered=once(resumed,'view')
-  await assert.rejects(sendChat(await move(host,'poll'),'힌트',store),/방장은/)
-  const {message}=await sendChat(b,'끝나고도 대화해요',store)
+  const {message}=await sendChat(await move(host,'poll'),'끝나고도 대화해요',store)
+  assert.equal(message.host,true)
   assert.deepEqual((await delivered)[0],{chat:[message]})
   resumed.emit('close')
   await resumed.done
@@ -611,7 +611,7 @@ test('SSE close, reconnect and explicit host exit reach listeners', {timeout:300
   await Promise.all([g.done,h2.done])
 })
 
-test('only an active host sees the exit warning and cancellation makes no request',async()=>{
+test('only a host sees the exit warning and cancellation makes no request',async()=>{
   const host={code:'12345678',token:'host',host:true}
   const calls=[]
   const request=async body=>{calls.push(body);return Response.json({end:'종료'})}
@@ -620,10 +620,10 @@ test('only an active host sees the exit warning and cancellation makes no reques
     return false
   }),false)
   assert.equal(await confirmLeave({...host,host:false},request,assert.fail),true)
-  assert.equal(await confirmLeave({...host,end:'종료'},request,assert.fail),true)
+  assert.equal(await confirmLeave({...host,end:'종료'},request,()=>false),false)
   assert.deepEqual(calls,[])
   assert.equal(await confirmLeave(host,request,()=>true),true)
-  assert.deepEqual(calls,[{action:'leave',code:host.code,token:host.token}])
+  assert.deepEqual(calls,[{action:'leave',code:host.code,token:host.token,round:undefined}])
   await assert.rejects(confirmLeave(host,async()=>Response.json({error:'실패'},{status:400}),()=>true),/실패/)
 })
 
@@ -637,4 +637,72 @@ test('lost host heartbeat triggers a grace period even without a close event',as
   assert.equal((await poll(guest,35000)).hostReturnIn,0)
   assert.equal((await poll(guest,50000)).hostReturnIn,120000)
   assert.equal((await poll(guest,170000)).answer,answer.name)
+})
+
+test('transfer after a win and restart with the same players, chat and fresh game state',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id,denialLimit:2},store)
+  const {code}=host
+  const guest=await play({action:'join',code},store)
+  const offline=await play({action:'join',code},store)
+  const move=(p,action,extra={},event)=>play({code,token:p.token,action,...extra},store,Date.now(),event)
+  for(const p of [host,guest]) await move(p,'poll',{}, {type:'open',id:p.myName})
+  await assert.rejects(move(host,'transfer',{target:guest.myName}),/종료 후/)
+  await assert.rejects(move(host,'restart',{id:answer.id}),/종료 후/)
+  await move(guest,'guess',{id:answer.id,turn:0})
+  const ended=await move(host,'poll')
+  assert.deepEqual(ended.successors,[guest.myName])
+  await sendChat(ended,'다음 판도 같이 해요',store)
+  await assert.rejects(move(host,'transfer',{target:offline.myName}),/접속 중/)
+  await assert.rejects(move(guest,'transfer',{target:host.myName}),/방장만/)
+  const former=await move(host,'transfer',{target:guest.myName})
+  assert.equal(former.host,false)
+  assert.equal(former.players[0],guest.myName)
+  await assert.rejects(move(host,'restart',{id:answer.id}),/방장만/)
+  const beforeRestart=await move(guest,'poll')
+  const next=await move(guest,'restart',{id:others[0].id,round:1})
+  await assert.rejects(sendChat(beforeRestart,'늦은 메시지',store),/바뀌었어요/)
+  assert.equal(next.host,true)
+  assert.equal(next.answer,others[0].name)
+  assert.equal(next.round,2)
+  assert.equal(next.denials,2)
+  assert.equal(next.cooldown,0)
+  assert.equal(next.end,undefined)
+  assert.deepEqual(next.history,[])
+  assert.equal(next.chances,20)
+  assert.equal(next.code,code)
+  assert.deepEqual(next.players,former.players)
+  assert.equal((await store('LRANGE','a20:'+code+':chat',-50,-1)).length,1)
+  assert.equal((await move(host,'poll')).answer,undefined)
+  await assert.rejects(sendChat(next,'힌트',store),/방장은/)
+  await assert.rejects(move(host,'guess',{id:answer.id,turn:0,round:1}),/새 게임/)
+  assert.equal((await move(host,'guess',{id:others[0].id,turn:0,round:2})).answer,others[0].name)
+})
+
+for(const reason of ['leave','timeout','close']) test('automatic succession to an online guest on '+reason,async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const {code}=host
+  const a=await play({action:'join',code},store)
+  const b=await play({action:'join',code},store)
+  let now=Date.now()
+  const link=(p,type)=>play({action:'poll',token:p.token,code},store,now,{type,id:p.myName})
+  await link(host,'open')
+  await link(a,'open')
+  await link(b,'open')
+  await link(b,'close')
+  if(reason==='close') await play({action:'guess',token:a.token,code,id:answer.id,turn:0},store,now)
+  if(reason==='leave') await play({action:'leave',code,token:host.token},store,now)
+  else await link(host,'close')
+  if(reason==='timeout'){
+    for(let i=0;i<8;i++){now+=15000;await link(a,'renew')}
+  }
+  const promoted=await play({action:'poll',code,token:a.token},store,now)
+  assert.ok(promoted.end)
+  assert.equal(promoted.host,true)
+  assert.equal(promoted.answer,answer.name)
+  assert.deepEqual(promoted.successors,[])
+  const restarted=await play({action:'restart',code,token:a.token,id:others[0].id},store,now)
+  assert.equal(restarted.round,2)
+  assert.equal((await link(host,'open')).host,false)
 })

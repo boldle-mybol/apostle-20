@@ -198,13 +198,49 @@ function updateDenialSettings(){
 $('allowDenial').onchange=updateDenialSettings
 updateDenialSettings()
 setup(invite?'join':'create')
+function showNextGame(s,previous){
+  const newRound=previous && s.round!==previous.round
+  const managing=s.host && !!s.end
+  $('nextGame').hidden=!s.end
+  $('hostActions').hidden=!managing
+  if(previous && previous.players[0]!==s.players[0]){
+    message(s.host?'방장이 되었어요.':s.players[0]+' 님이 방장이 되었어요.')
+  }
+  if(newRound || previous?.host!==s.host || !!previous?.end!==!!s.end){
+    choose(null)
+    $(managing?'nextPicker':'target').append($('picker'))
+    $('caption').textContent=managing?'다음 게임의 비밀 사도':'정답 후보'
+    pick('manual')
+    $('picker').hidden=!managing
+    $('question').value=''
+    if(newRound){
+      $('gamePane').scrollTop=0
+      unread.log=0
+      $('logTab').querySelector('span').hidden=true
+      if(activeFeed==='chat') $('preview').hidden=true
+      message(s.round+'번째 게임이 시작됐어요.')
+    }
+  }
+  if(!s.end) return
+  $('nextHost').textContent=managing?'다음 게임을 시작하거나 방장을 넘겨주세요.':
+    s.players[0]+' 님이 다음 게임을 준비하고 있어요.'
+  if(!managing) return
+  const select=$('successor'),previousName=select.value
+  const online=s.successors
+  options(select,[['',online.length?'다음 방장 선택':'접속 중인 참가자 없음'],...online.map(name=>[name,name])])
+  if(online.includes(previousName)) select.value=previousName
+  select.disabled=!online.length
+  $('transfer').disabled=!select.value
+}
+$('successor').onchange=()=>{$('transfer').disabled=!$('successor').value}
+$('transfer').onclick=()=>{
+  const target=$('successor').value
+  if(target && window.confirm(target+' 님에게 방장을 넘기시겠어요?')) send('transfer',{target})
+}
+$('restart').onclick=()=>send('restart',{id:selected?.id})
 function render(s){
   if(state && s.version<state.version) return
   if(!state){
-    $('target').append($('picker'))
-    $('caption').textContent='정답 후보'
-    choose(null)
-    pick('manual')
     history.replaceState(null,'','/?room='+s.code)
     if(!remember(s.code,s.token)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
   }
@@ -215,8 +251,8 @@ function render(s){
   $('home').hidden=true
   const entering=$('room').hidden
   $('room').hidden=false
-  $('chatForm').hidden=s.host
-  $('chatReadOnly').hidden=!s.host
+  $('chatForm').hidden=s.host && !s.end
+  $('chatReadOnly').hidden=!$('chatForm').hidden
   if(entering) layoutFeeds()
   $('number').textContent=s.code
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
@@ -234,6 +270,7 @@ function render(s){
   }
   document.querySelector('progress').value=20-s.chances
   $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):''
+  showNextGame(s,previousState)
   const finalTurn=s.chances===1 && !pending(s.history) && !s.end
   $('actions').hidden=finalTurn
   if(finalTurn){
@@ -414,7 +451,7 @@ function showChat(batch,snapshot=false){
 $('chatForm').onsubmit=async e=>{
   e.preventDefault()
   const button=$('chatSend'),status=$('chatStatus'),text=chatInput.value.trim()
-  if(button.disabled||!state||state.host||expired) return
+  if(button.disabled||!state||(state.host&&!state.end)||expired) return
   if(!text||[...text].length>100){
     status.textContent='채팅은 1~100자로 입력하세요.'
     return
@@ -450,13 +487,13 @@ function requestGame(body){
 }
 async function send(action,extra={}){
   if(busy) return
-  if((action==='create'||action==='guess')&&!selected) return message('검색 결과에서 사도를 선택하세요.')
+  if(['create','guess','restart'].includes(action)&&!selected) return message('검색 결과에서 사도를 선택하세요.')
   busy=true
   $('submit').disabled=$('enter').disabled=$('randomJoin').disabled=true
   if(action==='random') $('randomJoin').textContent='참여할 방을 찾고 있어요…'
   try{
     const response=action==='random'?await joinRandom(requestGame):await requestGame({
-      action,code:state?.code,token:state?.token,version:state?.version,turn:state?.history.length,...extra
+      action,code:state?.code,token:state?.token,version:state?.version,round:state?.round,turn:state?.history.length,...extra
     })
     if(response.status===204) return
     if(response.status===429){

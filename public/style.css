@@ -128,3 +128,9 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
 #randomJoin:not(:disabled):active{transform:translateY(2px);box-shadow:0 1px #212841}
 .randomHint{text-align:center;margin:10px 0 20px;font-size:14px}
 #hostAway{margin:8px 0;padding:10px 12px;border-radius:10px;background:#ffebe7;color:#982c24;font-weight:700}
+
+#nextGame{border-top:1px solid #dedee5;margin-top:12px;padding-top:12px}
+#nextHost{display:block;color:#4934ad;margin-bottom:8px;font-size:15px}
+#handover{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#successor{flex:1 1 150px;margin:0}
+#transfer{width:auto;flex:auto;min-height:44px}

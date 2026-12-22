@@ -47,11 +47,13 @@ export async function joinRandom(request){
 }
 
 export async function confirmLeave(state,request,confirm=window.confirm.bind(window)){
-  if(!state.host || state.end) return true
-  if(!confirm('지금 나가면 게임이 즉시 종료되고 정답이 공개됩니다. 나가시겠어요?')) return false
+  if(!state.host) return true
+  const warning=state.end?'지금 나가면 접속 중인 참가자 중 한 명이 무작위로 방장이 됩니다.':
+    '지금 나가면 게임이 즉시 종료되고 정답이 공개됩니다. 접속 중인 참가자 중 한 명에게 방장이 무작위로 넘어갑니다.'
+  if(!confirm(warning+' 나가시겠어요?')) return false
   let response,data
   try{
-    response=await request({action:'leave',code:state.code,token:state.token})
+    response=await request({action:'leave',code:state.code,token:state.token,round:state.round})
     data=await response.json()
   }catch{
     throw Error('게임 종료 여부를 확인하지 못했어요. 연결을 확인해 주세요.')
