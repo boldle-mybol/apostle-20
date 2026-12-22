@@ -222,3 +222,36 @@ test('paste a room code or invitation URL',()=>{
   for(const text of ['https://example.org/','https://example.org/?room=AB12CD345','AB12CD3G','https://?room=AB12CD34'])
     assert.equal(roomCode(text),'')
 })
+
+import {entry,remember,forget} from './public/session.js'
+test('reopening by invite or code resumes host and guest without resetting cooldown',async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  const data=new Map()
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k),removeItem:k=>data.delete(k)
+  }})
+  t.after(()=>{
+    if(original) Object.defineProperty(globalThis,'localStorage',original)
+    else delete globalThis.localStorage
+  })
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const {code}=host
+  const guest=await play(entry(code),store)
+  remember(code,guest.token)
+  await play({action:'guess',code,token:guest.token,turn:0,id:others[0].id},store,10000)
+  for(const input of [code.toLowerCase(),'https://example.org/?room='+code]){
+    const view=await play(entry(input),store,11000)
+    assert.equal(view.myName,guest.myName)
+    assert.equal(view.cooldown,4000)
+    assert.equal(view.players.length,2)
+    assert.equal(view.answer,undefined)
+  }
+  forget(code)
+  assert.equal(entry(code).action,'join')
+  remember(code,host.token)
+  const resumed=await play(entry(code),store)
+  assert.equal(resumed.host,true)
+  assert.equal(resumed.answer,answer.name)
+  assert.equal(resumed.players.length,2)
+})

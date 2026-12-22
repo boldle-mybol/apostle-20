@@ -45,7 +45,7 @@ export function memory(){
 }
 if(import.meta.main || process.argv[1]?.endsWith('/local.js')){
   const redis=memory()
-  const files={'/invite.js':'invite.js','/events.js':'events.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/schema.js':'schema.js','/characters.json':'characters.json'}
+  const files={'/session.js':'session.js','/invite.js':'invite.js','/events.js':'events.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/schema.js':'schema.js','/characters.json':'characters.json'}
   const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'}
   createServer(async(req,res)=>{
     const path=req.url.split('?')[0]

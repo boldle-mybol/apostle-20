@@ -1,8 +1,9 @@
+import {remember,forget,entry} from './session.js'
 import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
 import {labels,titles} from './schema.js'
 const $=id=>document.getElementById(id)
-const invite=new URLSearchParams(location.search).get('room')
+const invite=roomCode(new URLSearchParams(location.search).get('room')||'')
 let state,rows=[],mode,move,busy=false,timer,notice
 function message(text){
   $('error').textContent=text
@@ -105,7 +106,7 @@ function render(s){
     choose(null)
     pick('ask')
     history.replaceState(null,'','/?room='+s.code)
-    sessionStorage.setItem(s.code,s.token)
+    if(!remember(s.code,s.token)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
   }
   state=s
   until=Date.now()+s.cooldown
@@ -160,7 +161,7 @@ async function receive(){
       body:JSON.stringify({action:'stream',code:state.code,token:state.token})
     })
     if(response.status===400){
-      sessionStorage.removeItem(state.code)
+      forget(state.code)
       state.end=true
       $('controls').hidden=true
       $('live').textContent='방이 만료됐어요.'
@@ -208,7 +209,7 @@ async function send(action,extra={}){
     const data=await response.json()
     if(!response.ok){
       if(action==='poll'&&response.status===400){
-        sessionStorage.removeItem(state?.code||invite)
+        forget(extra.code)
         if(state) state.end=true
       }
       return message(data.error)
@@ -217,7 +218,12 @@ async function send(action,extra={}){
   }catch{message('연결을 확인해 주세요.')}
   finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
 }
-$('enter').onclick=()=>send(mode,{code:$('code').value.trim().toUpperCase(),id:selected?.id})
+$('enter').onclick=()=>{
+  if(mode==='create') return send('create',{id:selected?.id})
+  const request=entry($('code').value)
+  if(!request.code) return message('8자리 방 코드를 확인하세요.')
+  return send(request.action,request)
+}
 $('submit').onclick=()=>send(move,{field:$('field').value,value:$('value').value,id:selected?.id})
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}
@@ -229,6 +235,7 @@ window.addEventListener('pagehide',disconnect)
 window.addEventListener('pageshow',connect)
 try{
   rows=await (await fetch('/characters.json')).json()
-  if(invite&&sessionStorage.getItem(invite)) await send('poll',{code:invite,token:sessionStorage.getItem(invite)})
+  const saved=entry(invite)
+  if(saved.token) await send('poll',saved)
   $('enter').disabled=false
 }catch{message('사도 데이터를 불러오지 못했어요. 새로고침해 주세요.')}
