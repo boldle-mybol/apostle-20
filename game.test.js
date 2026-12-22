@@ -265,7 +265,7 @@ test('shared automatic question quotas are independent and enforced server-side'
   }
   let turn=0
   for(const field of ['race','personality']){
-    const [first,second,third]=Object.keys(labels[field])
+    const [first,second,third]=Object.keys(labels[field]).filter(v=>v!==answer.attributes[field])
     await call(a,'ask',{turn:turn++,field,value:first})
     const view=await call(b,'ask',{turn:turn++,field,value:second})
     assert.equal(remaining(view.history,field),0)
@@ -310,4 +310,18 @@ test('after manual question 19, only a character guess can use turn 20',async()=
   const win=await call(a,'guess',{turn:19,id:answer.id})
   assert.equal(win.history.length,20)
   assert.match(win.end,/맞혔어요/)
+})
+
+for(const field of ['race','personality']) test('first yes closes only '+field+' for everyone',async()=>{
+  const {call,a,b}=await setup()
+  const other=field==='race'?'personality':'race'
+  const view=await call(a,'ask',{turn:0,field,value:answer.attributes[field]})
+  assert.equal(view.history[0].yes,true)
+  assert.equal(remaining(view.history,field),0)
+  assert.equal(remaining(view.history,other),2)
+  const wrong=Object.keys(labels[field]).find(v=>v!==answer.attributes[field])
+  await assert.rejects(call(b,'ask',{turn:1,field,value:wrong}),/종료/)
+  const next=await call(b,'ask',{turn:1,field:other,value:answer.attributes[other]})
+  assert.equal(next.history.length,2)
+  assert.equal(remaining(next.history,other),0)
 })

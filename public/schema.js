@@ -28,8 +28,8 @@ export const autoFields=['race','personality']
 export function remaining(history,field){
   // Include older rooms whose automatic questions only stored the display text.
   const used=history.filter(h=>h.field===field ||
-    (!h.kind && h.question.startsWith(titles[field]+' · '))).length
-  return Math.max(0,2-used)
+    (!h.kind && h.question.startsWith(titles[field]+' · ')))
+  return used.some(h=>h.yes===true) ? 0 : Math.max(0,2-used.length)
 }
 export function pending(history){
   const last=history.at(-1)

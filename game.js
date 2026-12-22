@@ -72,7 +72,7 @@ export async function play(b,redis,now=Date.now()) {
       entry.yes=room.answer.id===id
     }else if(action==='ask'){
       check(autoFields.includes(field) && typeof value==='string' && Object.hasOwn(labels[field],value),'종족과 성격만 자동 질문할 수 있어요.')
-      check(remaining(room.history,field)>0,titles[field]+' 질문을 두 번 모두 사용했어요.')
+      check(remaining(room.history,field)>0,titles[field]+' 질문은 ‘예’가 나오거나 두 번 사용하면 종료돼요.')
       entry.field=field
       entry.question=titles[field]+' · '+labels[field][value]
       entry.yes=room.answer.attributes[field]===value
