@@ -40,16 +40,44 @@ function updateSubmit(){
   }
   $('submit').textContent=move==='ask'?'질문하기 · 1회 사용':'정답 제출 · 1회 사용'
 }
-function search(){
-  const q=$('search').value.trim().toLowerCase()
-  options($('list'),[['','사도를 선택하세요'],...rows.filter(c=>[c.name,...c.aliases].some(n=>n.toLowerCase().includes(q))).map(c=>[c.id,c.name])])
-  $('info').textContent=''
-}
-$('search').oninput=search
-$('list').onchange=()=>{
-  const c=rows.find(c=>c.id===$('list').value)
+let selected
+const input=$('search'), matches=$('matches')
+function choose(c){
+  selected=c
+  input.value=c?.name??''
+  matches.hidden=true
   $('info').textContent=c?Object.keys(labels).map(k=>labels[k][c.attributes[k]]).join(' · '):''
 }
+function search(){
+  const q=input.value.trim().toLowerCase()
+  const results=rows.filter(c=>[c.name,...c.aliases].some(n=>n.toLowerCase().includes(q)))
+  selected=results.find(c=>c.name.toLowerCase()===q)
+  $('info').textContent=selected?Object.keys(labels).map(k=>labels[k][selected.attributes[k]]).join(' · '):''
+  matches.replaceChildren(...results.map(c=>{
+    const button=document.createElement('button')
+    button.textContent=c.name
+    button.onclick=()=>choose(c)
+    return button
+  }))
+  if(!results.length) matches.textContent='일치하는 사도가 없어요.'
+  matches.scrollTop=0
+  matches.hidden=false
+}
+input.onfocus=search
+input.onclick=()=>{if(matches.hidden) search()}
+input.oninput=search
+input.onkeydown=e=>{
+  if(e.isComposing) return
+  if(e.key==='Escape') matches.hidden=true
+  if(e.key==='ArrowDown'){e.preventDefault(); matches.querySelector('button')?.focus()}
+  if(e.key==='Enter'&&!matches.hidden){
+    if(selected) choose(selected)
+    else matches.querySelector('button')?.click()
+  }
+}
+document.addEventListener('click',e=>{
+  if(!$('picker').contains(e.target)) matches.hidden=true
+})
 options($('field'),Object.entries(titles))
 $('field').onchange=()=>options($('value'),Object.entries(labels[$('field').value]))
 $('field').onchange()
@@ -63,8 +91,7 @@ function render(s){
   if(!state){
     $('target').append($('picker'))
     $('caption').textContent='정답 후보'
-    $('search').value=''
-    search()
+    choose(null)
     pick('ask')
     history.replaceState(null,'','/?room='+s.code)
     sessionStorage.setItem(s.code,s.token)
@@ -76,6 +103,7 @@ function render(s){
   $('room').hidden=false
   $('number').textContent=s.code
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
+  $('myName').textContent='내 닉네임 · '+s.myName
   $('names').textContent=s.players.join(' · ')
   $('status').textContent=s.end||(!s.started?'게임 시작 대기 중':'공동 기회 '+(20-s.history.length)+'회 남음')
   document.querySelector('progress').value=s.history.length
@@ -156,6 +184,7 @@ async function receive(){
 }
 async function send(action,extra={}){
   if(busy) return
+  if((action==='create'||action==='guess')&&!selected) return message('검색 결과에서 사도를 선택하세요.')
   busy=true
   $('submit').disabled=$('enter').disabled=true
   try{
@@ -179,9 +208,9 @@ async function send(action,extra={}){
   }catch{message('연결을 확인해 주세요.')}
   finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
 }
-$('enter').onclick=()=>send(mode,{name:$('name').value,code:$('code').value.trim().toUpperCase(),id:$('list').value})
+$('enter').onclick=()=>send(mode,{code:$('code').value.trim().toUpperCase(),id:selected?.id})
 $('start').onclick=()=>send('start')
-$('submit').onclick=()=>send(move,{field:$('field').value,value:$('value').value,id:$('list').value})
+$('submit').onclick=()=>send(move,{field:$('field').value,value:$('value').value,id:selected?.id})
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}
   catch{message('주소창의 링크를 공유하세요.')}
@@ -192,7 +221,6 @@ window.addEventListener('pagehide',disconnect)
 window.addEventListener('pageshow',connect)
 try{
   rows=await (await fetch('/characters.json')).json()
-  search()
   if(invite&&sessionStorage.getItem(invite)) await send('poll',{code:invite,token:sessionStorage.getItem(invite)})
   $('enter').disabled=false
 }catch{message('사도 데이터를 불러오지 못했어요. 새로고침해 주세요.')}

@@ -11,15 +11,16 @@
 <p>방장이 고른 사도를 함께 찾아보세요.<br>질문과 정답 도전을 합쳐 다 같이 20번!</p></div>
 <article>
 <nav><button id="create">방 만들기</button><button id="join">참여하기</button></nav>
-<label>닉네임<input id="name" placeholder="최대 12자" maxlength="12"></label>
+<p>닉네임은 입장할 때 무작위로 정해져요.</p>
 <label id="invite">방 코드<input id="code" maxlength="8" placeholder="8자리 코드"></label>
-<div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" placeholder="이름 또는 별칭 검색"></label>
-<select id="list" aria-label="사도 선택"></select><p id="info"></p></div>
+<div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
+<div id="matches" hidden></div><p id="info"></p></div>
 <button class="primary" id="enter" disabled>방 만들기</button>
 </article></section>
 <section id="room" hidden>
 <h2>방 코드 <b id="number"></b> <button id="copy">초대 링크 복사</button></h2>
 <small id="live" role="status"></small>
+<div id="myName"></div>
 <details><summary id="count"></summary><p id="names"></p></details>
 <article>
 <strong id="status"></strong>

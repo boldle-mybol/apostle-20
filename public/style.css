@@ -25,3 +25,7 @@ progress{width:100%;accent-color:#5741cc}
 .row strong{color:#b03d55}.row .yes{color:#087962}
 #error:not(:empty){position:sticky;bottom:14px;background:#222840;color:white;border-radius:12px;padding:12px;text-align:center}
 [hidden]{display:none!important}
+#matches{max-height:12rem;overflow:auto;border:1px solid #dadce7;border-radius:12px;margin-bottom:12px}
+#matches button{display:block;text-align:left;border:0;background:white;border-radius:0}
+#matches button:hover,#matches button:focus{background:#eeeaff}
+#myName{font-weight:700;margin:8px 0}

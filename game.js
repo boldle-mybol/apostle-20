@@ -1,7 +1,15 @@
-import {randomBytes,randomUUID} from 'node:crypto'
+import {randomBytes,randomUUID,randomInt} from 'node:crypto'
 import rows from './data/characters/characters.json' with {type:'json'}
 import {validate,labels,titles} from './public/schema.js'
 const db = validate(rows)
+const traits='졸린 용감한 신난 느긋한 엉뚱한 씩씩한 부지런한 조용한 유쾌한 당당한 장난스러운 쾌활한 수줍은 명랑한 재빠른 다정한'.split(' ')
+const animals='수달 참새 여우 토끼 판다 펭귄 다람쥐 고래 고양이 오리 햄스터 코알라 너구리 사슴 강아지 물개'.split(' ')
+const nicknames=traits.flatMap(trait=>animals.map(animal=>trait+' '+animal))
+function nickname(players){
+  const used=new Set(players.map(p=>p.name))
+  const available=nicknames.filter(name=>!used.has(name))
+  return available[randomInt(available.length)]
+}
 export class GameError extends Error {}
 export class RateError extends GameError {
   constructor(seconds){
@@ -14,7 +22,7 @@ function check(ok,message='잘못된 요청입니다.') {
 }
 export async function play(b,redis,now=Date.now()) {
   check(b && typeof b==='object')
-  const {action,token,name,id,field,value}=b
+  const {action,token,id,field,value}=b
   const creating=action==='create'
   const code=creating?randomBytes(4).toString('hex').toUpperCase():b.code
   check(typeof code==='string' && /^[A-F0-9]{8}$/.test(code),'방 코드를 확인하세요.')
@@ -24,10 +32,8 @@ export async function play(b,redis,now=Date.now()) {
   const room=creating?{players:[],history:[],version:0}:JSON.parse(raw)
   let me=room.players.find(p=>p.token===token)
   if (creating || action==='join') {
-    check(typeof name==='string' && name.trim() && name.length<=12,'닉네임은 1~12자로 입력하세요.')
-    check(!room.players.some(p=>p.name===name.trim()),'이미 사용 중인 닉네임입니다.')
     check(room.players.length<51 && !room.end,'입장할 수 없는 방입니다.')
-    me={token:randomUUID(),name:name.trim()}
+    me={token:randomUUID(),name:nickname(room.players)}
     room.players.push(me)
   }
   check(me,'입장 정보가 만료됐어요.')
@@ -62,6 +68,6 @@ export async function play(b,redis,now=Date.now()) {
       await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then redis.call('set',KEYS[1],ARGV[2],'EX',7200) redis.call('publish',ARGV[3],ARGV[4]) return 1 end return 0",1,key,raw,next,'a20-'+code,String(room.version))
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
   } else if (room.version===b.version) return null
-  return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,token:me.token,players:room.players.map(p=>p.name),version:room.version,
+  return {cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version:room.version,
     started:!!room.started,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }

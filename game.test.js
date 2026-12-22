@@ -183,3 +183,19 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   await resumed.done
   assert.ok(resumed.ended)
 })
+
+test('server assigns distinct names to a full room and preserves session names',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id,name:'사용자 지정'},store)
+  const {code}=host
+  const names=[host.myName]
+  for(let i=0;i<50;i++){
+    const guest=await play({action:'join',code,name:'사용자 지정'},store)
+    names.push(guest.myName)
+    assert.deepEqual(guest.players,names)
+  }
+  assert.equal(new Set(names).size,51)
+  assert(!names.includes('사용자 지정'))
+  assert.equal((await play({action:'poll',code,token:host.token},store)).myName,host.myName)
+  await assert.rejects(play({action:'join',code},store))
+})
