@@ -52,13 +52,21 @@ export async function play(b,redis,now=Date.now()) {
   }
   check(me,'입장 정보가 만료됐어요.')
   const host=me===room.players[0]
+  const last=room.history.at(-1)
+  if(last?.revealAt<=now) delete last.revealAt
+  const denials=3-room.history.filter(h=>h.denied).length
   if (creating) {
     check(db.has(id),'사도를 선택하세요.')
     room.answer=db.get(id)
     room.started=true
+  } else if(action==='deny'){
+    check(host && !room.end && last?.revealAt>now && last.kind==='ask' && b.turn===room.history.length,'부정할 수 있는 질문이 없어요.')
+    check(!last.denied && denials>0,'부정 기회를 사용할 수 없어요.')
+    last.denied=true
+    last.yes=!last.yes
   } else if(action==='reply'){
     const question=pending(room.history)
-    check(host && !room.end && question,'방장만 대기 중인 질문에 답할 수 있어요.')
+    check(host && !room.end && question?.kind==='manual','방장만 대기 중인 질문에 답할 수 있어요.')
     check(b.turn===room.history.length,'이미 처리된 질문입니다.')
     check(replies.includes(b.reply),'답변을 선택하세요.')
     question.reply=b.reply
@@ -68,17 +76,17 @@ export async function play(b,redis,now=Date.now()) {
     check(!pending(room.history),'방장의 답변을 기다려 주세요.')
     check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
     check(left>1 || action==='guess','마지막 기회에는 사도만 지목할 수 있어요.')
-    check(action!=='ask' || left>=3,'속성 질문은 기회가 3회 이상 남아야 해요.')
     const wait=(me.nextMove || 0)-now
     if(wait>0) throw new RateError(Math.ceil(wait/1000))
-    const entry={name:me.name,kind:action,cost:action==='ask'?2:1}
+    const entry={name:me.name,kind:action,cost:1}
     if(action==='guess'){
       check(db.has(id),'사도를 선택하세요.')
       entry.question='정답 · '+db.get(id).name
       entry.yes=room.answer.id===id
     }else if(action==='ask'){
-      check(autoFields.includes(field) && typeof value==='string' && Object.hasOwn(labels[field],value),'종족과 성격만 자동 질문할 수 있어요.')
-      check(remaining(room.history,field)>0,titles[field]+' 질문은 ‘예’가 나오거나 두 번 사용하면 종료돼요.')
+      check(autoFields.includes(field) && typeof value==='string' && Object.hasOwn(labels[field],value),'속성과 값을 확인하세요.')
+      check(remaining(room.history,field)>0,titles[field]+' 질문 기회를 모두 사용했어요.')
+      entry.revealAt=now+5000
       entry.field=field
       entry.question=titles[field]+' · '+labels[field][value]
       entry.yes=room.answer.attributes[field]===value
@@ -96,13 +104,22 @@ export async function play(b,redis,now=Date.now()) {
     room.end='20번의 기회를 모두 썼어요.'
   }
   if (action!=='poll') {
-    room.version++
+    // Denial only changes the host view until the scheduled reveal.
+    if(action!=='deny') room.version++
     const next=JSON.stringify(room)
     // Compare and set so simultaneous requests cannot overwrite a turn.
     const saved=creating?await redis('SET',key,next,'EX',7200,'NX'):
       await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then redis.call('set',KEYS[1],ARGV[2],'EX',7200) redis.call('publish',ARGV[3],ARGV[4]) return 1 end return 0",1,key,raw,next,'a20-'+code,String(room.version))
     check(saved,'방이 변경됐어요. 다시 시도하세요.')
-  } else if (room.version===b.version) return null
-  return {chances,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version:room.version,
-    started:true,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
+  }
+  const waiting=pending(room.history)
+  const delay=waiting?.revealAt-now
+  // Reserve intermediate versions for a private denial and the timed reveal.
+  const version=room.version*3+(delay?(host && waiting.denied?1:0):2)
+  if(action==='poll' && version===b.version) return null
+  const history=(host || room.end)?room.history:room.history.map(({denied,...h})=>
+    h.revealAt?{kind:'ask',name:h.name,revealAt:h.revealAt,cost:1}:h)
+  const privateInfo=host?{attributes:room.answer.attributes,denials:denials-(action==='deny'?1:0)}:{}
+  return {chances,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version,revealIn:delay||0,...privateInfo,
+    started:true,history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }

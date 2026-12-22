@@ -1,7 +1,7 @@
 import {remember,forget,entry} from './session.js'
 import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
-import {labels,titles,replies,autoFields,remaining,pending} from './schema.js'
+import {labels,titles,replies,autoFields,remaining,pending,hasAttributeKeyword} from './schema.js'
 const $=id=>document.getElementById(id)
 const invite=roomCode(new URLSearchParams(location.search).get('room')||'')
 let state,rows=[],mode,move,busy=false,timer,notice
@@ -42,7 +42,7 @@ function updateSubmit(){
     countdown=setTimeout(updateSubmit,250)
     return
   }
-  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':move==='ask'?'속성 질문 · 2회 사용':'직접 질문 · 1회 사용'
+  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':move==='ask'?'속성 질문 · 1회 사용':'직접 질문 · 1회 사용'
 }
 let selected
 const input=$('search'), matches=$('matches')
@@ -84,7 +84,7 @@ document.addEventListener('click',e=>{
 })
 function updateFields(history){
   const previous=$('field').value
-  const available=state.chances<3?[]:autoFields.filter(field=>remaining(history,field)>0)
+  const available=state.chances<2?[]:autoFields.filter(field=>remaining(history,field)>0)
   options($('field'),available.map(field=>[field,titles[field]+' · '+remaining(history,field)+'회 남음']))
   if(available.includes(previous)) $('field').value=previous
   $('ask').disabled=!available.length
@@ -99,7 +99,31 @@ $('field').onchange=()=>{
   options($('value'),choices)
   if(choices.some(([code])=>code===previous)) $('value').value=previous
 }
+function showTraits(s){
+  const bar=$('traits')
+  bar.hidden=!s.host
+  if(!s.host) return
+  bar.replaceChildren(...autoFields.map(field=>{
+    const icon=document.createElement('img')
+    const value=s.attributes[field]
+    const slot=document.createElement('span')
+    slot.title=icon.alt=titles[field]+' · '+labels[field][value]
+    slot.setAttribute('aria-label',slot.title)
+    slot.setAttribute('role','img')
+    slot.textContent=labels[field][value][0]
+    icon.onload=()=>slot.replaceChildren(icon)
+    const path='/assets/icons/'+field+'/'+value
+    icon.onerror=()=>{
+      icon.onerror=null
+      icon.src=path+'.png'
+    }
+    icon.src=path+'.webp'
+    return slot
+  }), '부정 '+s.denials+'회 남음')
+}
+let revealCountdown
 function showPending(s){
+  clearInterval(revealCountdown)
   const item=pending(s.history)
   $('controls').hidden=s.host||!!s.end||!!item
   $('waiting').hidden=!item
@@ -108,7 +132,29 @@ function showPending(s){
   $('pendingTitle').textContent=s.host?'답변을 선택하세요':'방장이 답변하는 중이에요'
   $('hostHint').hidden=!s.host
   $('pendingQuestion').textContent=item.name+' · '+item.question
-  if(s.host){
+  if(item.kind==='ask'){
+    $('hostHint').hidden=true
+    $('pendingQuestion').textContent=s.host?
+      item.question+'? · '+(item.denied?'부정 적용':'실제 답')+' · '+(item.yes?'예':'아니요'):
+      item.name+' 님의 속성 질문'
+    const button=document.createElement('button')
+    if(s.host && !item.denied && s.denials){
+      button.textContent='부정 · '+(item.yes?'아니요':'예')+'로 변경'
+      button.onclick=()=>send('deny',{turn:s.history.length})
+      $('replies').append(button)
+    }
+    const deadline=Date.now()+s.revealIn
+    function tick(){
+      const seconds=Math.ceil((deadline-Date.now())/1000)
+      $('pendingTitle').textContent=seconds>0?seconds+'초 뒤 공개':'공개 중…'
+      if(seconds<=0){
+        clearInterval(revealCountdown)
+        button.disabled=true
+      }
+    }
+    revealCountdown=setInterval(tick,100)
+    tick()
+  }else if(s.host){
     for(const reply of replies){
       const button=document.createElement('button')
       button.textContent=reply
@@ -161,12 +207,15 @@ function render(s){
     if(move!=='guess') choose(null)
     pick('guess')
   }else updateFields(s.history)
+  showTraits(s)
   showPending(s)
-  $('log').replaceChildren(...s.history.map((h,i)=>{
+  $('log').replaceChildren(...s.history.filter(h=>!h.revealAt).map((h,i)=>{
     const row=document.createElement('div'),text=document.createElement('span'),result=document.createElement('strong')
-    row.className='row'
-    text.textContent=(i+1)+'. '+(h.cost===2?'[2회] ':'')+h.name+' › '+h.question+(h.kind==='manual'?'':'?')
+    const denied=s.end && h.denied
+    row.className=denied?'row denied':'row'
+    text.textContent=(i+1)+'. '+(denied?'[부정] ':'')+h.name+' › '+h.question+(h.kind==='manual'?'':'?')
     result.textContent=h.kind==='manual'?(h.reply||'답변 대기'):(h.yes?'예':'아니요')
+    if(denied) result.textContent+=' → 실제 '+(h.yes?'아니요':'예')
     result.className=result.textContent==='예'?'yes':result.textContent==='아니요'?'':'neutral'
     row.append(text,result)
     return row
@@ -267,7 +316,13 @@ $('enter').onclick=()=>{
   return send(request.action,request)
 }
 $('submit').onclick=()=>{
-  if(move==='manual') return send(move,{question:$('question').value})
+  if(move==='manual'){
+    const question=$('question').value
+    if(hasAttributeKeyword(question) && !window.confirm(
+      '속성 키워드가 포함되어 있어요. 속성을 직접 물으면 방장이 ‘답변 불가’를 선택할 수 있어요.\n답변 불가여도 공동 기회 1회가 차감됩니다. 그대로 제출할까요?'
+    )) return
+    return send(move,{question})
+  }
   if(move==='guess') return send(move,{id:selected?.id})
   return send(move,{field:$('field').value,value:$('value').value})
 }

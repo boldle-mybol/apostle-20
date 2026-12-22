@@ -24,14 +24,25 @@ export function validate(rows) {
 }
 
 export const replies=['예','아니요','애매해요','모르겠어요','답변 불가']
-export const autoFields=['race','personality']
+export const autoFields=['race','personality','role','attackType','position']
 export function remaining(history,field){
   // Include older rooms whose automatic questions only stored the display text.
   const used=history.filter(h=>h.field===field ||
     (!h.kind && h.question.startsWith(titles[field]+' · ')))
-  return used.some(h=>h.yes===true) ? 0 : Math.max(0,2-used.length)
+  return Math.max(0,2-used.length)
 }
 export function pending(history){
   const last=history.at(-1)
+  if(last?.kind==='ask' && last.revealAt) return last
   return last?.kind==='manual' && !last.reply ? last : null
+}
+
+const attributeKeywords=[
+  ...Object.values(titles),
+  ...Object.values(labels).flatMap(values=>Object.values(values)),
+  '속성','위치','포지션','공격 유형','공격 타입','탱크','서포트','힐러'
+]
+export function hasAttributeKeyword(question){
+  const compact=question.normalize('NFC').replace(/\s+/g,'')
+  return attributeKeywords.some(word=>compact.includes(word.replace(/\s+/g,'')))
 }

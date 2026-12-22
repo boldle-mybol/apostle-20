@@ -22,25 +22,35 @@ export async function stream(res,session,store,listen=subscribe){
   const deadline=setTimeout(stop,270000)
   const startup=setTimeout(stop,10000)
   const {code,token}=session
-  let version=0
+  let version=0,revealTimer
   res.setHeader('Content-Type','text/event-stream; charset=utf-8')
   res.setHeader('Cache-Control','no-cache, no-store, no-transform')
   res.setHeader('X-Accel-Buffering','no')
   res.write(': connected\n\n')
   const heartbeat=setInterval(()=>res.write(': keepalive\n\n'),15000)
+  async function refresh(){
+    const view=await play({action:'poll',code,token,version},store)
+    if(!view || view.version<=version || controller.signal.aborted) return
+    version=view.version
+    clearTimeout(revealTimer)
+    if(view.revealIn){
+      const delay=Math.max(1,view.history.at(-1).revealAt-Date.now()+1)
+      revealTimer=setTimeout(()=>refresh().catch(stop),delay)
+    }
+    if(!res.write('data: '+JSON.stringify(view)+'\n\n') || view.end) stop()
+  }
   try{
     // Read after subscription acknowledgement to cover the authentication gap.
     for await(const event of listen('a20-'+code,controller.signal)){
       clearTimeout(startup)
       if(controller.signal.aborted) break
-      const view=await play({action:'poll',code,token,version},store)
-      if(!view || controller.signal.aborted) continue
-      version=view.version
-      if(!res.write('data: '+JSON.stringify(view)+'\n\n') || view.end) break
+      await refresh()
+      if(controller.signal.aborted) break
     }
   }catch(e){
     if(!controller.signal.aborted) console.warn('SSE disconnected',e.name)
   }finally{
+    clearTimeout(revealTimer)
     clearInterval(heartbeat)
     clearTimeout(startup)
     clearTimeout(deadline)

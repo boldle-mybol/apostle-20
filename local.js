@@ -1,7 +1,7 @@
 import {EventEmitter,on} from 'node:events'
 // Local preview only. Vercel calls api/game.js directly.
 import {createServer} from 'node:http'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readFile} from 'node:fs'
 import {handle} from './api/game.js'
 import {guard} from './limits.js'
 export function memory(){
@@ -49,6 +49,12 @@ if(import.meta.main || process.argv[1]?.endsWith('/local.js')){
   const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json'}
   createServer(async(req,res)=>{
     const path=req.url.split('?')[0]
+    if(/^\/assets\/icons\/[a-zA-Z]+\/[a-z]+\.(webp|png)$/.test(path)){
+      return readFile('public'+path,(err,data)=>{
+        if(err) return res.writeHead(404).end()
+        res.writeHead(200,{'Content-Type':path.endsWith('.webp')?'image/webp':'image/png'}).end(data)
+      })
+    }
     if(Object.hasOwn(files,path)){
       const file=files[path]
       res.setHeader('Content-Type',types[file.split('.').pop()]+'; charset=utf-8')

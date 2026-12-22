@@ -17,7 +17,7 @@ return redis.call('GET',KEYS[1])
 export async function limitedPlay(body,ip,redis,play){
   if(!isIP(ip)) throw Error('Missing platform IP')
   const action=body?.action
-  if(!['create','join','poll','ask','manual','reply','guess'].includes(action)) throw new GameError('잘못된 요청입니다.')
+  if(!['create','join','poll','ask','manual','reply','deny','guess'].includes(action)) throw new GameError('잘못된 요청입니다.')
   const key='a20:limit:'+createHash('sha256').update(ip).digest('hex')
   const limits=[[key,60,180]]
   if(body.stream===true && typeof body.token==='string'){

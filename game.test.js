@@ -212,7 +212,7 @@ test('room starts on creation and first guest can ask immediately',async()=>{
   const {token}=await play({action:'join',code},redis)
   const view=await play({action:'ask',code,token,turn:0,field:'race',value:answer.attributes.race},redis)
   assert.equal(view.history.length,1)
-  assert.equal(view.history[0].yes,true)
+  assert.equal(view.history[0].yes,undefined)
 })
 
 import {roomCode} from './public/invite.js'
@@ -256,22 +256,61 @@ test('reopening by invite or code resumes host and guest without resetting coold
   assert.equal(resumed.players.length,2)
 })
 
-import {labels,replies,remaining,pending} from './public/schema.js'
+import {labels,replies,remaining,pending,hasAttributeKeyword} from './public/schema.js'
 
 test('shared automatic question quotas are independent and enforced server-side',async()=>{
   const {call,a,b}=await setup()
-  for(const field of ['role','position','attackType']){
-    await assert.rejects(call(a,'ask',{turn:0,field,value:answer.attributes[field]}),/종족과 성격/)
-  }
   let turn=0
-  for(const field of ['race','personality']){
-    const [first,second,third]=Object.keys(labels[field]).filter(v=>v!==answer.attributes[field])
-    await call(a,'ask',{turn:turn++,field,value:first})
-    const view=await call(b,'ask',{turn:turn++,field,value:second})
-    assert.equal(remaining(view.history,field),0)
-    await assert.rejects(call(a,'ask',{turn,field,value:third}),/두 번/)
+  for(const field of ['race','personality','role','attackType','position']){
+    const values=Object.keys(labels[field]).filter(v=>v!==answer.attributes[field])
+    const limit=2
+    for(let i=0;i<limit;i++){
+      const view=await call(a,'ask',{turn:turn++,field,value:i?values[0]:answer.attributes[field],cost:2})
+      assert.equal(view.chances,20-turn)
+      const result=await call(b,'poll',{version:view.version})
+      assert.equal(result.history.at(-1).yes,i===0)
+      assert.equal(remaining(result.history,field),limit-i-1)
+    }
+    await assert.rejects(call(b,'ask',{turn,field,value:values.at(-1)}),/모두 사용/)
   }
-  assert.equal((await call(b,'poll')).history.length,4)
+})
+
+test('private five-second window and three host denials',async()=>{
+  const redis=memory()
+  const host=await play({action:'create',id:answer.id},redis)
+  assert.deepEqual(host.attributes,answer.attributes)
+  const guest=await play({action:'join',code:host.code},redis)
+  assert.equal(guest.attributes,undefined)
+  let turn=0
+  for(const field of ['role','position','attackType','race']){
+    const start=turn*10000
+    const call=(who,action,ms,extra={})=>play({code:host.code,token:who.token,action,turn,...extra},redis,start+ms)
+    const value=turn===1?Object.keys(labels[field]).find(v=>v!==answer.attributes[field]):answer.attributes[field]
+    const view=await call(guest,'ask',0,{field,value})
+    turn++
+    assert.equal(view.history.at(-1).question,undefined)
+    assert.equal(view.history.at(-1).yes,undefined)
+    await assert.rejects(call(guest,'deny',100))
+    await assert.rejects(call(host,'reply',100,{reply:'예'}))
+    await assert.rejects(call(guest,'guess',100,{id:answer.id}),/기다려/)
+    if(turn<=3){
+      const changed=await call(host,'deny',4999)
+      assert.equal(changed.denials,3-turn)
+    }
+    await assert.rejects(call(host,'deny',4999))
+    assert.equal(await call(guest,'poll',4999,{version:view.version}),null)
+    await assert.rejects(call(host,'deny',5000))
+    const shown=await call(guest,'poll',5000,{version:view.version})
+    assert.equal(shown.history.at(-1).yes,turn===2||turn===4)
+    assert.equal(shown.history.at(-1).denied,undefined)
+    assert.equal(shown.denials,undefined)
+    assert.ok(shown.history.every(h=>!('denied' in h)))
+  }
+  const end=await play({action:'guess',code:host.code,token:guest.token,id:answer.id,turn},redis,50000)
+  assert.ok(end.end)
+  assert.deepEqual(end.history.map(h=>!!h.denied),[true,true,true,false,false])
+  assert.equal(end.attributes,undefined)
+  assert.equal(end.denials,undefined)
 })
 
 test('only host can reply once, all five choices sync without consuming extra turns',async()=>{
@@ -312,52 +351,21 @@ test('after manual question 19, only a character guess can use turn 20',async()=
   assert.match(win.end,/맞혔어요/)
 })
 
-for(const field of ['race','personality']) test('first yes closes only '+field+' for everyone',async()=>{
+test('attribute question can use the penultimate chance',async()=>{
   const {call,a,b}=await setup()
-  const other=field==='race'?'personality':'race'
-  const view=await call(a,'ask',{turn:0,field,value:answer.attributes[field]})
-  assert.equal(view.history[0].yes,true)
-  assert.equal(remaining(view.history,field),0)
-  assert.equal(remaining(view.history,other),2)
-  const wrong=Object.keys(labels[field]).find(v=>v!==answer.attributes[field])
-  await assert.rejects(call(b,'ask',{turn:1,field,value:wrong}),/종료/)
-  const next=await call(b,'ask',{turn:1,field:other,value:answer.attributes[other]})
-  assert.equal(next.history.length,2)
-  assert.equal(remaining(next.history,other),0)
-})
-
-test('all four automatic questions cost eight chances, regardless of client cost',async()=>{
-  const {call,a,b}=await setup()
-  let turn=0
-  for(const field of ['race','personality']){
-    for(const value of Object.keys(labels[field]).filter(v=>v!==answer.attributes[field]).slice(0,2)){
-      const s=await call(a,'ask',{field,value,turn:turn++,cost:0})
-      assert.equal(s.chances,20-turn*2)
-    }
-  }
-  assert.equal((await call(b,'poll')).chances,12)
-})
-
-for(const left of [2,3]) test('reserve final guess with '+left+' chances left',async()=>{
-  const {call,a,b,host}=await setup()
-  let turn=0
-  while(turn<20-left) await call(a,'guess',{turn,id:others[turn++].id})
-  const ask={field:'race',value:answer.attributes.race,turn}
-  if(left===3){
-    const s=await call(b,'ask',ask)
-    assert.equal(s.chances,1)
-    assert.equal(s.history.at(-1).yes,true)
-  }else{
-    await assert.rejects(call(b,'ask',ask),/3회/)
-    const s=await call(b,'manual',{turn,question:'어떤가요?'})
-    assert.equal(s.chances,1)
-    const replied=await call(host,'reply',{turn:turn+1,reply:'답변 불가'})
-    assert.equal(replied.chances,1)
-  }
-  turn++
-  await assert.rejects(call(a,'manual',{turn,question:'또?' }),/마지막/)
-  const end=await call(a,'guess',{turn,id:others[19].id})
+  for(let turn=0;turn<18;turn++) await call(a,'guess',{turn,id:others[turn].id})
+  const view=await call(b,'ask',{turn:18,field:'race',value:answer.attributes.race})
+  assert.equal(view.chances,1)
+  await assert.rejects(call(a,'manual',{turn:19,question:'또?'}),/마지막/)
+  const end=await call(a,'guess',{turn:19,id:others[19].id})
   assert.equal(end.chances,0)
   assert.equal(end.answer,answer.name)
-  assert.ok(end.end)
+})
+
+test('manual warning covers attribute names and values, including spacing variants',()=>{
+  for(const keyword of ['종족','성격','역할','공격방식','위치','배치 열','모든 열',
+    ...Object.values(labels).flatMap(values=>Object.values(values))]){
+    assert.ok(hasAttributeKeyword(keyword+'인가요?'),keyword)
+  }
+  assert.equal(hasAttributeKeyword('스파이인가요?'),false)
 })
