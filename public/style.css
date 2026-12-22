@@ -20,6 +20,8 @@ nav{margin-bottom:16px}
 h2 button,#leave{width:auto;font-size:13px}
 b{color:#5741cc}
 progress{width:100%;accent-color:#5741cc}
+#denialNotice{margin:10px 0;padding:10px 14px;background:#fff3cb;color:#653600;border-left:4px solid #db8500;border-radius:8px;font-weight:700}
+#denialNotice strong{color:#a32e09;text-decoration:underline;text-underline-offset:3px}
 .row{padding:12px 16px;border:1px solid #dedee5;box-shadow:none;margin:8px 0;border-radius:14px;font-size:14px}
 .row span{overflow-wrap:anywhere;flex:1}
 .row strong{color:#b03d55}.row .yes{color:#087962}
@@ -40,3 +42,74 @@ progress{width:100%;accent-color:#5741cc}
 #traits span:last-of-type{margin-right:.4em}
 .row.denied{background:#fff1f1;border-color:#dc6464;color:#ac1828}
 .row.denied strong{color:inherit}
+#messages{overflow-y:auto;overscroll-behavior:contain;padding:10px 14px;font-size:14px}
+#messages:empty::before{content:'아직 메시지가 없어요. 첫 인사를 건네 보세요.';color:#626880}
+#messages div{padding:5px 6px;overflow-wrap:anywhere;unicode-bidi:plaintext}
+#messages strong{margin-right:9px;color:#475372}
+#messages .chatHost{background:#ffdf82;color:#603909;padding:1px 5px;border-radius:5px}
+#messages .mine{background:#f3f0ff;border-radius:9px}
+#chatForm{display:flex;gap:8px;padding:10px;border-top:1px solid #e7e5f1}
+#chatInput{margin:0;font-size:16px}
+#chatSend{width:auto;flex:none;padding:8px 16px;font-size:15px}
+#chatStatus:not(:empty){display:block;color:#a32e09;padding:0 14px 10px}
+main:has(#room:not([hidden])){width:min(96%,1040px);padding:24px 0}
+main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
+#room{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 22px;align-items:start}
+#gamePane{min-width:0}
+#room h2,.identity{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#room h2{margin:0;font-size:18px}
+#copy{margin-left:auto;padding:8px 12px;background:white}
+.identity{justify-content:space-between;font-size:14px}
+#live{color:#42576c}
+#count{color:#535c74}
+#activity{display:flex;flex-direction:column;min-height:0;min-width:0;background:white;border:2px solid #212841;border-radius:22px;box-shadow:0 4px #212841;overflow:hidden}
+#feedTabs{display:flex;gap:5px;background:#f4f3fb;padding:6px}
+#feedTabs button{border:1px solid transparent;background:transparent;color:#535c74;font-size:15px;min-height:44px;padding:6px}
+#feedTabs [aria-selected=true]{color:#212841;background:#ffde7a;border-color:#212841}
+#feedTabs span{display:inline-block;background:#5741cc;color:white;padding:0 6px;border-radius:20px;font-size:12px}
+#preview{text-align:left;background:#eeeaff;color:#4934ad;padding:8px 14px;border:0;border-radius:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}
+#log,#messages{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain}
+#log{padding:8px 12px;font-size:14px}
+#chat{display:flex;flex:1;flex-direction:column;min-height:0}
+#chatForm{flex:none}
+#chatInput{flex:1}
+#chatSend{min-height:44px}
+#room input,#room select{font-size:16px}
+#room button:focus-visible{outline:3px solid #7963de;outline-offset:-3px}
+@media(min-width:761px){
+  #room{grid-template-rows:max-content max-content 1fr}
+  #activity{display:contents}
+  #feedTabs,#preview{display:none}
+  #logTitle,#log{grid-column:1}
+  #logTitle{margin:0}
+  #log{padding:0;overflow:visible}
+  #chat{grid-column:2;grid-row:1/4;position:sticky;top:24px;height:calc(100dvh - 54px);max-height:800px;border:2px solid #212841;border-radius:22px;overflow:hidden;background:white;box-shadow:0 4px #212841}
+  #chatTitle{margin:0;padding:16px 18px;background:#eeebff;color:#42319b;border-bottom:1px solid #ddd8f2}
+}
+@media(max-width:760px){
+  #logTitle,#chatTitle{display:none}
+  main:has(#room:not([hidden])){width:100%;padding:0}
+  #room{height:var(--visible-height,100dvh);grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(206px,38%,390px);gap:4px;align-items:stretch}
+  #gamePane{overflow-y:auto;overscroll-behavior:contain;padding:8px 12px 12px;scroll-padding:8px}
+  #room h2{font-size:16px}
+  #copy{font-size:12px;padding:7px 10px}
+  #myName{margin:3px 0}
+  #count,.identity{font-size:13px}
+  #room article{margin:8px 0 4px;padding:12px;border-radius:18px;box-shadow:0 3px #212841}
+  #status{font-size:15px}
+  progress{display:block;height:8px;margin:4px 0 8px}
+  #denialNotice,#hostHint{font-size:13px;padding:6px 8px;margin:6px 0 10px}
+  #controls nav{margin-bottom:6px}
+  #room input,#room select,#room .primary,#room nav button,#replies button{padding-block:8px;min-height:44px}
+  #options{flex-direction:row;gap:5px}
+  #field{flex:1.65 1 0}#value{flex:1 1 0}
+  #options select{padding-inline:4px;font-size:16px}
+  #activity{position:static;height:auto;border-radius:18px 18px 0 0;border-width:2px 0 0;box-shadow:none;padding-bottom:env(safe-area-inset-bottom)}
+  #feedTabs{padding:3px 6px}
+  #messages,#log{padding:4px 10px}
+  #chatForm{padding:6px 10px}
+  #preview{padding:5px 12px;font-size:13px}
+  #error:not(:empty){position:fixed;top:4px;bottom:auto;left:5%;width:90%;pointer-events:none}
+  #room:has(#chatInput:focus){grid-template-rows:minmax(0,1fr) min(65%,320px)}
+  #room:has(#gamePane input:focus){grid-template-rows:minmax(0,1fr) min(25%,160px)}
+}

@@ -1,3 +1,4 @@
+import {sendChat} from '../chat.js'
 import {stream} from '../stream.js'
 import {play,GameError,RateError} from '../game.js'
 import {limitedPlay} from '../limits.js'
@@ -38,8 +39,9 @@ export async function handle(req,res,store,listen) {
   } catch {return reject(400,'JSON 형식을 확인하세요.')}
   try {
     const ip=req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress
-    if(body?.action==='stream'){
-      const session=await limitedPlay({action:'poll',code:body.code,token:body.token,stream:true},ip,store,play)
+    if(body?.action==='stream'||body?.action==='chat'){
+      const session=await limitedPlay({action:'poll',code:body.code,token:body.token,stream:body.action==='stream'},ip,store,play)
+      if(body.action==='chat') return res.status(200).json(await sendChat(session,body.text,store))
       return stream(res,session,store,listen)
     }
     const result=await limitedPlay(body,ip,store,play)

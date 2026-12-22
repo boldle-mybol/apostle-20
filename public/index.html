@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <title>사도 스무고개 · 트릭컬 팬게임</title>
 <link rel="stylesheet" href="/style.css">
 <main>
@@ -18,13 +18,14 @@
 <button class="primary" id="enter" disabled>방 만들기</button>
 </article></section>
 <section id="room" hidden>
+<div id="gamePane">
 <h2>방 코드 <b id="number"></b> <button id="copy">초대 링크 복사</button></h2>
-<small id="live" role="status"></small>
-<div id="myName"></div>
-<details><summary id="count"></summary><p id="names"></p></details>
+<div class="identity"><div id="myName"></div><small id="live" role="status"></small></div>
+<details><summary id="count"></summary><p id="names"></p><button id="leave">나가기</button></details>
 <article>
 <strong id="status"></strong>
 <progress max="20" value="0"></progress>
+<p id="denialNotice" hidden>방장은 속성 질문에 <strong>세 번</strong> 거짓말 할 수 있어요</p>
 <p id="answer"></p>
 <div id="traits" hidden></div>
 <div id="waiting" hidden>
@@ -41,8 +42,25 @@
 <div id="target"></div>
 <button class="primary" id="submit"></button>
 </div></article>
-<h3>함께 찾은 단서</h3><div id="log"></div>
-<button id="leave">나가기</button>
+</div>
+<section id="activity" aria-label="방 소식">
+<div id="feedTabs" role="tablist" aria-label="방 소식">
+<button id="logTab" role="tab" aria-controls="log" aria-selected="true">질문 기록 <span hidden></span></button>
+<button id="chatTab" role="tab" aria-controls="chat" aria-selected="false" tabindex="-1">채팅 <span hidden></span></button>
+</div>
+<button id="preview" hidden></button>
+<h3 id="logTitle">질문 기록</h3>
+<div id="log" role="tabpanel" aria-labelledby="logTab" tabindex="0"></div>
+<div id="chat" role="tabpanel" aria-labelledby="chatTab" hidden>
+<h3 id="chatTitle">방 채팅</h3>
+<div id="messages" role="log" aria-label="방 채팅 기록" aria-relevant="additions"></div>
+<form id="chatForm">
+<input id="chatInput" aria-label="채팅 메시지" placeholder="메시지 입력 (최대 100자)" autocomplete="off" required>
+<button id="chatSend" class="primary">전송</button>
+</form>
+<small id="chatStatus" role="status"></small>
+</div>
+</section>
 </section>
 <p id="error" role="status"></p>
 </main><script type="module" src="/app.js"></script>

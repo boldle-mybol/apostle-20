@@ -128,11 +128,13 @@ test('SSE parses fragmented Upstash events including subscription acknowledgemen
     if(previous===undefined) delete process.env.UPSTASH_REDIS_REST_URL
     else process.env.UPSTASH_REDIS_REST_URL=previous
   })
-  const body=Readable.toWeb(Readable.from(['data: sub','scribe,a20-AB,1\r\n\r\n:data\n','data: message,a20-AB,2\n\n'].map(x=>Buffer.from(x))))
+  const message={id:'m',name:'교주',host:true,text:'반가워요, 여러분!'}
+  const payload=Buffer.from(JSON.stringify(message)).toString('base64url')
+  const body=Readable.toWeb(Readable.from(['data: sub','scribe,a20-AB,1\r\n\r\n:data\n','data: message,a20-AB,2\n\n','data: message,a20-AB,chat:'+payload+'\n\n'].map(x=>Buffer.from(x))))
   t.mock.method(globalThis,'fetch',async()=>new Response(body))
   const events=[]
   for await(const event of subscribe('a20-AB',new AbortController().signal)) events.push(event)
-  assert.deepEqual(events,['subscribe','message'])
+  assert.deepEqual(events,['subscribe','message',{chat:[message]}])
 })
 test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout:3000},async()=>{
   const store=memory()
@@ -177,6 +179,10 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   const end=once(resumed,'view')
   await move(c,'guess',{turn:2,id:answer.id})
   assert.equal((await end)[0].answer,answer.name)
+  const delivered=once(resumed,'view')
+  const {message}=await sendChat(host,'끝나고도 대화해요',store)
+  assert.deepEqual((await delivered)[0],{chat:[message]})
+  resumed.emit('close')
   await resumed.done
   assert.ok(resumed.ended)
 })
@@ -368,4 +374,56 @@ test('manual warning covers attribute names and values, including spacing varian
     assert.ok(hasAttributeKeyword(keyword+'인가요?'),keyword)
   }
   assert.equal(hasAttributeKeyword('스파이인가요?'),false)
+})
+
+import {sendChat} from './chat.js'
+test('chat authenticates sender, ignores spoofed identity and is independent of turns',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const code=host.code
+  const guest=await play({action:'join',code},store)
+  const view=await play({action:'manual',turn:0,code,token:guest.token,question:'안녕?'},store)
+  async function chat(token,text,status=200){
+    const res={code:200,setHeader(){},status(n){this.code=n;return this},json(v){this.data=v}}
+    const body={action:'chat',token,text,code,host:true,name:host.myName}
+    await handle({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res,store)
+    assert.equal(res.code,status)
+    return res.data.message
+  }
+  await chat('wrong','hi',400)
+  await chat(guest.token,' ',400)
+  await chat(guest.token,'가'.repeat(101),400)
+  const text='😀'.repeat(100)
+  const msg=await chat(guest.token,text)
+  assert.deepEqual(msg,{id:msg.id,name:guest.myName,host:false,text})
+  await chat(guest.token,'again',429)
+  assert.equal((await chat(host.token,'안녕, 반가워요')).host,true)
+  assert.equal(await play({action:'poll',code,token:guest.token,version:view.version},store),null)
+  const replied=await play({action:'reply',code,token:host.token,turn:1,reply:'예'},store)
+  assert.equal(replied.chances,19)
+  assert.equal(replied.history.length,1)
+})
+
+test('chat keeps 50 messages per room and restores them on reconnect',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const other=await play({action:'create',id:answer.id},store)
+  const code=host.code
+  await sendChat(host,'first',store)
+  for(let i=1;i<=50;i++){
+    const guest=await play({action:'join',code},store)
+    await sendChat(guest,String(i),store)
+  }
+  assert.deepEqual(await store('LRANGE','a20:'+other.code+':chat',-50,-1),[])
+  const events=[]
+  const res=Object.assign(new EventEmitter(),{
+    setHeader(){},end(){},write(line){
+      if(line.startsWith('data:')) events.push(JSON.parse(line.slice(5)))
+      return events.length<2
+    }
+  })
+  const body={action:'stream',code,token:host.token}
+  await handle({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res,store,store.listen)
+  assert.equal(events[1].snapshot,true)
+  assert.deepEqual(events[1].chat.map(m=>m.text),Array.from({length:50},(_,i)=>String(i+1)))
 })

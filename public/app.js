@@ -179,7 +179,6 @@ $('code').onpaste=e=>{
 setup(invite?'join':'create')
 function render(s){
   if(state && s.version<state.version) return
-  if(s.end) disconnect()
   if(!state){
     $('target').append($('picker'))
     $('caption').textContent='정답 후보'
@@ -188,18 +187,22 @@ function render(s){
     history.replaceState(null,'','/?room='+s.code)
     if(!remember(s.code,s.token)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
   }
+  const previousState=state
   state=s
   until=Date.now()+s.cooldown
   updateSubmit()
   $('home').hidden=true
+  const entering=$('room').hidden
   $('room').hidden=false
+  if(entering) layoutFeeds()
   $('number').textContent=s.code
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
-  $('myName').textContent='내 닉네임 · '+s.myName
+  $('myName').textContent=(s.host?'방장 · ':'나 · ')+s.myName
   $('names').textContent=s.players.join(' · ')
   $('status').textContent=s.end||'공동 기회 '+s.chances+'회 남음'
+  $('denialNotice').hidden=s.host||!!s.end
   document.querySelector('progress').value=20-s.chances
-  $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):'질문과 추측은 모두가 공유해요.'
+  $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):''
   const finalTurn=s.chances===1 && !pending(s.history) && !s.end
   $('actions').hidden=finalTurn
   if(finalTurn){
@@ -220,9 +223,20 @@ function render(s){
     row.append(text,result)
     return row
   }).reverse())
-  if(!s.history.length) $('log').textContent='아직 질문이 없어요.'
+  if(!$('log').childElementCount) $('log').textContent='공개된 질문과 답이 여기에 쌓여요.'
+  if(previousState){
+    for(const [index,h] of s.history.entries()){
+      const old=previousState.history[index]
+      if(h.revealAt || (h.kind==='manual' && !h.reply)) continue
+      if(old && !old.revealAt && (old.kind!=='manual'||old.reply)) continue
+      notifyFeed('log',(h.reply||(h.yes?'예':'아니요'))+' · '+h.question)
+    }
+  }
+  if(s.host && pending(s.history) && previousState?.history.length!==s.history.length){
+    $('waiting').scrollIntoView({block:'nearest'})
+  }
 }
-let connection,delay=1000,retryAfter=0
+let expired=false,connection,delay=1000,retryAfter=0
 function disconnect(){
   clearTimeout(timer)
   connection?.abort()
@@ -231,7 +245,7 @@ function disconnect(){
 }
 function connect(){
   clearTimeout(timer)
-  if(!state||state.end||document.hidden||connection) return
+  if(!state||expired||document.hidden||connection) return
   timer=setTimeout(receive,Math.max(0,retryAfter-Date.now()))
 }
 async function receive(){
@@ -252,7 +266,8 @@ async function receive(){
     })
     if(response.status===400){
       forget(state.code)
-      state.end=true
+      expired=true
+      $('chatSend').disabled=true
       $('controls').hidden=$('waiting').hidden=true
       $('live').textContent='방이 만료됐어요.'
       return
@@ -263,8 +278,9 @@ async function receive(){
       if(connection!==controller) return
       delay=1000
       $('live').textContent='● 실시간 연결됨'
-      render(JSON.parse(line))
-      if(state.end) return
+      const event=JSON.parse(line)
+      if(event.chat) showChat(event.chat,event.snapshot)
+      else render(event)
     }
   }catch{
     // Network interruptions and function timeouts reconnect below.
@@ -273,13 +289,127 @@ async function receive(){
     controller.abort()
     if(connection===controller){
       connection=null
-      if(!state.end && !document.hidden){
+      if(!expired && !document.hidden){
         $('live').textContent='다시 연결 중…'
         retryAfter=Math.max(retryAfter,Date.now()+delay+Math.random()*500)
         delay=Math.min(30000,delay*2)
         connect()
       }
     }
+  }
+}
+const messages=$('messages'),chatInput=$('chatInput')
+const messageIds=new Set()
+const feeds=['log','chat']
+const unread={log:0,chat:0}
+const mobile=window.matchMedia('(max-width:760px)')
+let activeFeed='log',chatLoaded=false
+function scrollChat(){
+  messages.scrollTop=messages.scrollHeight
+}
+function selectFeed(id){
+  activeFeed=id
+  for(const feed of feeds){
+    const selected=id===feed,tab=$(feed+'Tab')
+    $(feed).hidden=mobile.matches && !selected
+    tab.setAttribute('aria-selected',String(selected))
+    tab.tabIndex=selected?0:-1
+  }
+  unread[id]=0
+  $(id+'Tab').querySelector('span').hidden=true
+  $('preview').hidden=true
+  if(id==='chat') scrollChat()
+  else $('log').scrollTop=0
+}
+function layoutFeeds(){
+  for(const id of feeds){
+    unread[id]=0
+    $(id+'Tab').querySelector('span').hidden=true
+    $(id).setAttribute('role',mobile.matches?'tabpanel':'region')
+    $(id).setAttribute('aria-labelledby',id+(mobile.matches?'Tab':'Title'))
+  }
+  selectFeed(activeFeed)
+  if(!mobile.matches) scrollChat()
+}
+mobile.addEventListener('change',layoutFeeds)
+layoutFeeds()
+for(const id of feeds){
+  const tab=$(id+'Tab')
+  tab.onclick=()=>selectFeed(id)
+  tab.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return
+    e.preventDefault()
+    const next=e.key==='Home'?'log':e.key==='End'?'chat':id==='log'?'chat':'log'
+    selectFeed(next)
+    $(next+'Tab').focus()
+  }
+}
+function notifyFeed(id,text){
+  if(!mobile.matches || activeFeed===id) return
+  const badge=$(id+'Tab').querySelector('span')
+  badge.hidden=false
+  badge.textContent=++unread[id]
+  const preview=$('preview')
+  preview.hidden=false
+  preview.textContent=(id==='chat'?'채팅  ':'새 답변  ')+text
+  preview.title=preview.textContent
+  preview.onclick=()=>{
+    selectFeed(id)
+    $(id+'Tab').focus()
+  }
+}
+function showChat(batch,snapshot=false){
+  const silent=snapshot && !chatLoaded
+  chatLoaded=true
+  const atBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<20
+  for(const item of batch){
+    if(messageIds.has(item.id)) continue
+    messageIds.add(item.id)
+    const line=document.createElement('div'),name=document.createElement('strong')
+    name.textContent=(item.host?'방장 · ':'')+item.name
+    if(item.host) name.className='chatHost'
+    if(item.name===state.myName) line.className='mine'
+    line.append(name,document.createTextNode(item.text))
+    messages.append(line)
+    if(messageIds.size>50){
+      messageIds.delete(messageIds.values().next().value)
+      messages.firstElementChild.remove()
+    }
+    if(!silent && item.name!==state.myName) notifyFeed('chat',item.name+' · '+item.text)
+  }
+  if((!mobile.matches || activeFeed==='chat') && atBottom) scrollChat()
+}
+$('chatForm').onsubmit=async e=>{
+  e.preventDefault()
+  const button=$('chatSend'),status=$('chatStatus'),text=chatInput.value.trim()
+  if(button.disabled||!state||expired) return
+  if(!text||[...text].length>100){
+    status.textContent='채팅은 1~100자로 입력하세요.'
+    return
+  }
+  button.disabled=true
+  status.textContent=''
+  let wait=0
+  try{
+    const response=await fetch('/api/game',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'chat',code:state.code,token:state.token,text}),
+      signal:AbortSignal.timeout(10000)
+    })
+    const data=await response.json()
+    if(!response.ok){
+      status.textContent=data.error||'메시지를 보내지 못했어요.'
+      return
+    }
+    wait=1000
+    if(chatInput.value.trim()===text) chatInput.value=''
+    showChat([data.message])
+    scrollChat()
+    if(!$('chat').hidden && document.activeElement===button) chatInput.focus()
+  }catch{
+    status.textContent='전송 여부를 확인하지 못했어요. 채팅 기록을 확인해 주세요.'
+  }finally{
+    setTimeout(()=>{button.disabled=expired},wait)
   }
 }
 async function send(action,extra={}){
@@ -331,6 +461,13 @@ $('copy').onclick=async()=>{
   catch{message('주소창의 링크를 공유하세요.')}
 }
 $('leave').onclick=()=>location.assign('/')
+function sizeRoom(){
+  const viewport=window.visualViewport
+  if(!viewport) return
+  $('room').style.setProperty('--visible-height',viewport.height+'px')
+}
+window.visualViewport?.addEventListener('resize',sizeRoom)
+sizeRoom()
 document.onvisibilitychange=()=>document.hidden?disconnect():connect()
 window.addEventListener('pagehide',disconnect)
 window.addEventListener('pageshow',connect)

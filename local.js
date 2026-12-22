@@ -1,3 +1,4 @@
+import {appendChat,channelEvent} from './chat.js'
 import {EventEmitter,on} from 'node:events'
 // Local preview only. Vercel calls api/game.js directly.
 import {createServer} from 'node:http'
@@ -7,8 +8,19 @@ import {guard} from './limits.js'
 export function memory(){
   const rooms=new Map()
   const counters=new Map()
+  const chats=new Map()
   const bus=new EventEmitter().setMaxListeners(0)
   const store=async (op,key,...args)=>{
+    if(op==='LRANGE') return [...(chats.get(key)||[])]
+    if(op==='EVAL' && key===appendChat){
+      const [,room,list,limit,json,channel,payload]=args
+      if(!rooms.has(room)) return -1
+      if(counters.get(limit)?.until>Date.now()) return 0
+      counters.set(limit,{until:Date.now()+1000})
+      chats.set(list,[...(chats.get(list)||[]),json].slice(-50))
+      bus.emit(channel,payload)
+      return 1
+    }
     if(op==='GET') return rooms.get(key)
     if(op==='EVAL' && key===guard){
       const [count,room]=args
@@ -27,10 +39,10 @@ export function memory(){
       if(rooms.has(key)) return null
       rooms.set(key,args[0])
     }else if(op==='EVAL'){
-      const [,room,expected,next]=args
+      const [,room,,expected,next,channel]=args
       if(rooms.get(room)!==expected) return 0
       rooms.set(room,next)
-      bus.emit(args[4])
+      bus.emit(channel)
     }else throw Error(op)
     return 'OK'
   }
@@ -38,7 +50,7 @@ export function memory(){
     const events=on(bus,channel,{signal})
     try{
       yield 'subscribe'
-      for await(const _ of events) yield 'message'
+      for await(const [payload] of events) yield channelEvent(payload)
     }finally{await events.return()}
   }
   return store

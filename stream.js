@@ -1,3 +1,4 @@
+import {channelEvent} from './chat.js'
 import {play} from './game.js'
 import {dataLines} from './public/events.js'
 
@@ -9,8 +10,8 @@ export async function* subscribe(channel,signal){
   })
   if(!response.ok) throw Error('Redis subscription failed')
   for await(const line of dataLines(response.body)){
-    const [kind,topic]=line.split(',')
-    if(topic===channel && (kind==='subscribe'||kind==='message')) yield kind
+    const [kind,topic,payload]=line.split(',')
+    if(topic===channel && (kind==='subscribe'||kind==='message')) yield kind==='subscribe'?kind:channelEvent(payload)
   }
 }
 
@@ -28,6 +29,9 @@ export async function stream(res,session,store,listen=subscribe){
   res.setHeader('X-Accel-Buffering','no')
   res.write(': connected\n\n')
   const heartbeat=setInterval(()=>res.write(': keepalive\n\n'),15000)
+  function write(data){
+    if(!res.write('data: '+JSON.stringify(data)+'\n\n')) stop()
+  }
   async function refresh(){
     const view=await play({action:'poll',code,token,version},store)
     if(!view || view.version<=version || controller.signal.aborted) return
@@ -37,14 +41,22 @@ export async function stream(res,session,store,listen=subscribe){
       const delay=Math.max(1,view.history.at(-1).revealAt-Date.now()+1)
       revealTimer=setTimeout(()=>refresh().catch(stop),delay)
     }
-    if(!res.write('data: '+JSON.stringify(view)+'\n\n') || view.end) stop()
+    write(view)
   }
   try{
     // Read after subscription acknowledgement to cover the authentication gap.
     for await(const event of listen('a20-'+code,controller.signal)){
       clearTimeout(startup)
       if(controller.signal.aborted) break
-      await refresh()
+      if(event.chat){
+        write(event)
+      }else{
+        await refresh()
+        if(event==='subscribe' && !controller.signal.aborted){
+          const messages=await store('LRANGE','a20:'+code+':chat',-50,-1)
+          if(messages.length && !controller.signal.aborted) write({chat:messages.map(json=>JSON.parse(json)),snapshot:true})
+        }
+      }
       if(controller.signal.aborted) break
     }
   }catch(e){
