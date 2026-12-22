@@ -1,0 +1,58 @@
+import {randomBytes,randomUUID} from 'node:crypto'
+import rows from './data/characters/characters.json' with {type:'json'}
+import {validate,labels,titles} from './public/schema.js'
+const db = validate(rows)
+export class GameError extends Error {}
+function check(ok,message='잘못된 요청입니다.') {
+  if (!ok) throw new GameError(message)
+}
+export async function play(b,redis) {
+  check(b && typeof b==='object')
+  const {action,token,name,id,field,value}=b
+  const creating=action==='create'
+  const code=creating?randomBytes(4).toString('hex').toUpperCase():b.code
+  check(typeof code==='string' && /^[A-F0-9]{8}$/.test(code),'방 코드를 확인하세요.')
+  const key='a20:'+code
+  const raw=creating?null:await redis('GET',key)
+  check(creating||raw,'방이 없거나 만료됐어요.')
+  const room=creating?{players:[],history:[],version:0}:JSON.parse(raw)
+  let me=room.players.find(p=>p.token===token)
+  if (creating || action==='join') {
+    check(typeof name==='string' && name.trim() && name.length<=12,'닉네임은 1~12자로 입력하세요.')
+    check(!room.players.some(p=>p.name===name.trim()),'이미 사용 중인 닉네임입니다.')
+    check(room.players.length<51 && !room.end,'입장할 수 없는 방입니다.')
+    me={token:randomUUID(),name:name.trim()}
+    room.players.push(me)
+  }
+  check(me,'입장 정보가 만료됐어요.')
+  const host=me===room.players[0]
+  if (creating) {
+    check(db.has(id),'사도를 선택하세요.')
+    room.answer=db.get(id)
+  } else if (action==='start') {
+    check(host && !room.started && room.players.length>1,'참가자가 있어야 시작할 수 있어요.')
+    room.started=true
+  } else if (action==='ask'||action==='guess') {
+    check(!host && room.started && !room.end,'지금은 제출할 수 없어요.')
+    check(room.history.length===b.turn,'다른 사람이 먼저 제출했어요. 기록을 확인하세요.')
+    const guess=action==='guess'
+    if (guess) check(db.has(id))
+    else check(typeof field==='string' && Object.hasOwn(labels,field) && typeof value==='string' && Object.hasOwn(labels[field],value))
+    const question=guess?'정답 · '+db.get(id).name:titles[field]+' · '+labels[field][value]
+    check(!room.history.some(h=>h.question===question),'이미 확인한 내용입니다.')
+    const yes=guess?room.answer.id===id:room.answer.attributes[field]===value
+    room.history.push({name:me.name,question,yes})
+    if (guess && yes) room.end=me.name+' 님이 맞혔어요!'
+    else if (room.history.length===20) room.end='20번의 기회를 모두 썼어요.'
+  } else check(['join','poll'].includes(action))
+  if (action!=='poll') {
+    room.version++
+    const next=JSON.stringify(room)
+    // Compare and set so simultaneous requests cannot overwrite a turn.
+    const saved=creating?await redis('SET',key,next,'EX',7200,'NX'):
+      await redis('EVAL',"if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('set',KEYS[1],ARGV[2],'EX',7200) end return 0",1,key,raw,next)
+    check(saved,'방이 변경됐어요. 다시 시도하세요.')
+  } else if (room.version===b.version) return null
+  return {code,host,token:me.token,players:room.players.map(p=>p.name),version:room.version,
+    started:!!room.started,history:room.history,end:room.end,answer:host||room.end?room.answer.name:undefined}
+}

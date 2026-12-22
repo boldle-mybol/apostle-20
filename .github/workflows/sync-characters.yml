@@ -1,0 +1,61 @@
+name: Sync characters
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: sync-characters
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          submodules: true
+      - name: Check upstream
+        id: update
+        run: |
+          cp data/characters/characters.json "$RUNNER_TEMP/previous.json"
+          git submodule update --init --remote --checkout -- data/characters
+          if ! git diff --quiet -- data/characters; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.update.outputs.changed == 'true'
+        with:
+          node-version: 24
+      - name: Validate and test
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          npm run build -- "$RUNNER_TEMP/previous.json"
+          npm test
+          node --check public/app.js
+      - name: Publish verified pointer
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          USE_PR: ${{ vars.SYNC_USE_PR }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/characters
+          git commit -m "Sync verified character data" -- data/characters
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE" --jq .protected)
+          if [[ "$protected" == true || "$USE_PR" == true ]]; then
+            branch="sync/characters-$(git -C data/characters rev-parse HEAD)"
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+              echo "Existing sync branch: $branch. Check its PR before retrying."
+              exit 0
+            fi
+            git push origin "HEAD:refs/heads/$branch"
+            gh pr create --base "$BASE" --head "$branch" --title 'Sync verified character data' --body 'Schema, existing IDs, build and game tests passed.'
+          else
+            git push origin "HEAD:refs/heads/$BASE"
+          fi

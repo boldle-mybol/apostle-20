@@ -1,0 +1,1 @@
+{"name":"apostle-20","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"build":"node build.js","test":"node game.test.js","start":"node build.js && node local.js"}}
