@@ -214,3 +214,11 @@ test('room starts on creation and first guest can ask immediately',async()=>{
   assert.equal(view.history.length,1)
   assert.equal(view.history[0].yes,true)
 })
+
+import {roomCode} from './public/invite.js'
+test('paste a room code or invitation URL',()=>{
+  for(const text of [' AB12cd34 ','https://example.org/?room=AB12CD34','http://localhost:3000/?x=1&room=ab12cd34#top'])
+    assert.equal(roomCode(text),'AB12CD34')
+  for(const text of ['https://example.org/','https://example.org/?room=AB12CD345','AB12CD3G','https://?room=AB12CD34'])
+    assert.equal(roomCode(text),'')
+})

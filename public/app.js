@@ -1,3 +1,4 @@
+import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
 import {labels,titles} from './schema.js'
 const $=id=>document.getElementById(id)
@@ -84,6 +85,16 @@ $('field').onchange()
 for(const id of ['create','join']) $(id).onclick=()=>setup(id)
 for(const id of ['ask','guess']) $(id).onclick=()=>pick(id)
 $('code').value=invite||''
+// Read the full clipboard before the browser applies maxlength.
+$('code').onpaste=e=>{
+  if(!e.clipboardData) return
+  const text=e.clipboardData.getData('text/plain')
+  const code=roomCode(text)
+  if(!code && text.length<=8 && !text.includes('/')) return
+  e.preventDefault()
+  $('code').value=code
+  if(!code) message('8자리 방 코드나 초대 링크를 확인하세요.')
+}
 setup(invite?'join':'create')
 function render(s){
   if(state && s.version<state.version) return
