@@ -1,5 +1,7 @@
 # 사도 스무고개
 
+사도 스무고개는 [boldle-mybol/trickcal-kr-apostles](https://github.com/boldle-mybol/trickcal-kr-apostles)의 사도 데이터를 게임에 활용하는 방법을 보여 주는 데모 게임입니다.
+
 방장 한 명이 비밀 사도를 고르고, 참가자 최대 50명이 공동 기록을 보며 20회 안에 맞히는 한국어 웹 게임입니다. 사도 데이터는 [공용 저장소](https://github.com/boldle-mybol/trickcal-kr-apostles)의 Git 서브모듈로 관리합니다.
 
 ## 플레이
