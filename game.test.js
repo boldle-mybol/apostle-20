@@ -284,7 +284,7 @@ test('shared automatic question quotas are independent and enforced server-side'
 
 test('private five-second window and three host denials',async()=>{
   const redis=memory()
-  const host=await play({action:'create',id:answer.id},redis)
+  const host=await play({action:'create',id:answer.id,denialLimit:3},redis)
   assert.deepEqual(host.attributes,answer.attributes)
   const guest=await play({action:'join',code:host.code},redis)
   assert.equal(guest.attributes,undefined)
@@ -430,4 +430,38 @@ test('chat keeps 50 messages per room and restores them on reconnect for the rea
   await handle({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res,store,store.listen)
   assert.equal(events[1].snapshot,true)
   assert.deepEqual(events[1].chat.map(m=>m.text),Array.from({length:50},(_,i)=>String(i+1)))
+})
+
+for(const limit of [0,1,2,3]) test('host denial limit '+limit+' is fixed at creation',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id,denialLimit:limit},store)
+  const code=host.code
+  const guest=await play({action:'join',code,denialLimit:3},store)
+  assert.equal(host.denials,limit)
+  assert.equal(guest.denialLimit,limit)
+  assert.equal(guest.denials,undefined)
+  for(const [turn,field] of ['race','role','position','attackType'].entries()){
+    const now=turn*5000
+    const ask=await play({action:'ask',code,token:guest.token,turn,field,value:answer.attributes[field]},store,now)
+    assert.equal(ask.revealIn,5000)
+    const deny=()=>play({action:'deny',code,token:host.token,turn:turn+1,denialLimit:3},store,now+1)
+    if(turn<limit) assert.equal((await deny()).denials,limit-turn-1)
+    else await assert.rejects(deny(),/부정 기회/)
+    const view=await play({action:'poll',code,token:guest.token},store,now+5000)
+    assert.equal(view.denialLimit,limit)
+    assert.equal(view.denials,undefined)
+    assert.equal(view.history.at(-1).yes,turn>=limit)
+  }
+})
+
+test('reject invalid denial limits',async()=>{
+  for(const denialLimit of [-1,4,1.5,'2',null,false]){
+    await assert.rejects(play({action:'create',id:answer.id,denialLimit},memory()),/부정/)
+  }
+})
+
+test('new rooms default to denials off',async()=>{
+  const host=await play({action:'create',id:answer.id},memory())
+  assert.equal(host.denialLimit,0)
+  assert.equal(host.denials,0)
 })

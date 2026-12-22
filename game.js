@@ -54,7 +54,12 @@ export async function play(b,redis,now=Date.now()) {
   const host=me===room.players[0]
   const last=room.history.at(-1)
   if(last?.revealAt<=now) delete last.revealAt
-  const denials=3-room.history.filter(h=>h.denied).length
+  if(creating){
+    room.denialLimit=b.denialLimit===undefined?0:b.denialLimit
+    check([0,1,2,3].includes(room.denialLimit),'부정은 끄거나 1~3회로 설정하세요.')
+  }
+  const denialLimit=room.denialLimit??3
+  const denials=denialLimit-room.history.filter(h=>h.denied).length
   if (creating) {
     check(db.has(id),'사도를 선택하세요.')
     room.answer=db.get(id)
@@ -120,6 +125,6 @@ export async function play(b,redis,now=Date.now()) {
   const history=(host || room.end)?room.history:room.history.map(({denied,...h})=>
     h.revealAt?{kind:'ask',name:h.name,revealAt:h.revealAt,cost:1}:h)
   const privateInfo=host?{attributes:room.answer.attributes,denials:denials-(action==='deny'?1:0)}:{}
-  return {chances,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version,revealIn:delay||0,...privateInfo,
+  return {chances,denialLimit,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version,revealIn:delay||0,...privateInfo,
     started:true,history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }

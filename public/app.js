@@ -20,6 +20,7 @@ function setup(action){
   mode=action
   tabs('create','join',mode)
   $('invite').hidden=mode==='create'
+  $('denialSettings').hidden=mode!=='create'
   $('picker').hidden=mode==='join'
   $('enter').textContent=mode==='create'?'방 만들기':'참여하기'
 }
@@ -119,7 +120,7 @@ function showTraits(s){
     }
     icon.src=path+'.webp'
     return slot
-  }), '부정 '+s.denials+'회 남음')
+  }), s.denialLimit?'부정 '+s.denials+'회 남음':'부정 꺼짐')
 }
 let revealCountdown
 function showPending(s){
@@ -176,6 +177,11 @@ $('code').onpaste=e=>{
   $('code').value=code
   if(!code) message('8자리 방 코드나 초대 링크를 확인하세요.')
 }
+function updateDenialSettings(){
+  $('denialLimit').disabled=!$('allowDenial').checked
+}
+$('allowDenial').onchange=updateDenialSettings
+updateDenialSettings()
 setup(invite?'join':'create')
 function render(s){
   if(state && s.version<state.version) return
@@ -202,7 +208,15 @@ function render(s){
   $('myName').textContent=(s.host?'방장 · ':'나 · ')+s.myName
   $('names').textContent=s.players.join(' · ')
   $('status').textContent=s.end||'공동 기회 '+s.chances+'회 남음'
-  $('denialNotice').hidden=s.host||!!s.end
+  const notice=$('denialNotice')
+  notice.hidden=s.host||!!s.end
+  if(!notice.hidden){
+    if(s.denialLimit){
+      const count=document.createElement('strong')
+      count.textContent=['','한 번','두 번','세 번'][s.denialLimit]
+      notice.replaceChildren('방장은 속성 질문에 ',count,' 거짓말할 수 있어요.')
+    }else notice.textContent='부정이 꺼져 있어요. 속성 질문에는 실제 답이 공개돼요.'
+  }
   document.querySelector('progress').value=20-s.chances
   $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):''
   const finalTurn=s.chances===1 && !pending(s.history) && !s.end
@@ -442,7 +456,10 @@ async function send(action,extra={}){
   finally{busy=false;$('enter').disabled=false;updateSubmit();connect()}
 }
 $('enter').onclick=()=>{
-  if(mode==='create') return send('create',{id:selected?.id})
+  if(mode==='create'){
+    const denialLimit=$('allowDenial').checked?Number($('denialLimit').value):0
+    return send('create',{id:selected?.id,denialLimit})
+  }
   const request=entry($('code').value)
   if(!request.code) return message('8자리 방 코드를 확인하세요.')
   return send(request.action,request)
