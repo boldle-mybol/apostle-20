@@ -16,10 +16,11 @@
 <div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
 <div id="matches" hidden></div><p id="info"></p></div>
 <div id="denialSettings">
-<label><input type="checkbox" id="allowDenial" role="switch" autocomplete="off"> 부정 사용</label>
+<label><input type="checkbox" id="allowDenial" role="switch" autocomplete="off" aria-describedby="denialHelp"> “부정” 사용</label>
 <label id="limitLabel">게임당 <select id="denialLimit" disabled aria-label="게임당 부정 횟수">
 <option value="1">1회</option><option value="2">2회</option><option value="3" selected>3회</option>
 </select></label>
+<p id="denialHelp">방장은 속성 질문을 받은 뒤 5초 안에 ‘예’를 ‘아니요’로, ‘아니요’를 ‘예’로 바꿀 수 있어요. 게임이 끝나면 실제 답이 공개돼요.</p>
 </div>
 <button class="primary" id="enter" disabled>방 만들기</button>
 </article></section>

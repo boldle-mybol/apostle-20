@@ -116,6 +116,7 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
 }
 #denialSettings{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#f4f3fb;border-radius:14px;margin:4px 0 16px}
 #denialSettings label{display:flex;align-items:center;gap:8px;cursor:pointer}
+#denialHelp{flex-basis:100%;margin:0;font-size:14px}
 #allowDenial{appearance:none;cursor:pointer;width:42px;height:24px;border:none;padding:3px;margin:0;background:#73798b;border-radius:20px}
 #allowDenial::before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
 #allowDenial:checked{background:#5741cc}
