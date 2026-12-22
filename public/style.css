@@ -43,11 +43,12 @@ progress{width:100%;accent-color:#5741cc}
 .row.denied{background:#fff1f1;border-color:#dc6464;color:#ac1828}
 .row.denied strong{color:inherit}
 #messages{overflow-y:auto;overscroll-behavior:contain;padding:10px 14px;font-size:14px}
-#messages:empty::before{content:'아직 메시지가 없어요. 첫 인사를 건네 보세요.';color:#626880}
+#messages:empty::before{content:'아직 메시지가 없어요.';color:#626880}
 #messages div{padding:5px 6px;overflow-wrap:anywhere;unicode-bidi:plaintext}
 #messages strong{margin-right:9px;color:#475372}
 #messages .chatHost{background:#ffdf82;color:#603909;padding:1px 5px;border-radius:5px}
 #messages .mine{background:#f3f0ff;border-radius:9px}
+#chatReadOnly{margin:0;padding:10px 14px;border-top:1px solid #e7e5f1;font-size:13px;text-align:center}
 #chatForm{display:flex;gap:8px;padding:10px;border-top:1px solid #e7e5f1}
 #chatInput{margin:0;font-size:16px}
 #chatSend{width:auto;flex:none;padding:8px 16px;font-size:15px}

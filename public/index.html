@@ -54,7 +54,8 @@
 <div id="chat" role="tabpanel" aria-labelledby="chatTab" hidden>
 <h3 id="chatTitle">방 채팅</h3>
 <div id="messages" role="log" aria-label="방 채팅 기록" aria-relevant="additions"></div>
-<form id="chatForm">
+<p id="chatReadOnly" hidden>방장은 채팅을 읽을 수만 있어요.</p>
+<form id="chatForm" hidden>
 <input id="chatInput" aria-label="채팅 메시지" placeholder="메시지 입력 (최대 100자)" autocomplete="off" required>
 <button id="chatSend" class="primary">전송</button>
 </form>

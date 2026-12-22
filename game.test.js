@@ -180,7 +180,8 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   await move(c,'guess',{turn:2,id:answer.id})
   assert.equal((await end)[0].answer,answer.name)
   const delivered=once(resumed,'view')
-  const {message}=await sendChat(host,'끝나고도 대화해요',store)
+  await assert.rejects(sendChat(await move(host,'poll'),'힌트',store),/방장은/)
+  const {message}=await sendChat(b,'끝나고도 대화해요',store)
   assert.deepEqual((await delivered)[0],{chat:[message]})
   resumed.emit('close')
   await resumed.done
@@ -397,21 +398,24 @@ test('chat authenticates sender, ignores spoofed identity and is independent of 
   const msg=await chat(guest.token,text)
   assert.deepEqual(msg,{id:msg.id,name:guest.myName,host:false,text})
   await chat(guest.token,'again',429)
-  assert.equal((await chat(host.token,'안녕, 반가워요')).host,true)
+  await chat(host.token,'안녕, 반가워요',400)
+  assert.equal((await store('LRANGE','a20:'+code+':chat',-50,-1)).length,1)
   assert.equal(await play({action:'poll',code,token:guest.token,version:view.version},store),null)
   const replied=await play({action:'reply',code,token:host.token,turn:1,reply:'예'},store)
   assert.equal(replied.chances,19)
   assert.equal(replied.history.length,1)
 })
 
-test('chat keeps 50 messages per room and restores them on reconnect',async()=>{
+test('chat keeps 50 messages per room and restores them on reconnect for the read-only host',async t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
   const store=memory()
   const host=await play({action:'create',id:answer.id},store)
   const other=await play({action:'create',id:answer.id},store)
   const code=host.code
-  await sendChat(host,'first',store)
-  for(let i=1;i<=50;i++){
-    const guest=await play({action:'join',code},store)
+  const guest=await play({action:'join',code},store)
+  for(let i=0;i<=50;i++){
+    now+=1000
     await sendChat(guest,String(i),store)
   }
   assert.deepEqual(await store('LRANGE','a20:'+other.code+':chat',-50,-1),[])

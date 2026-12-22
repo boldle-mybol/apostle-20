@@ -13,6 +13,7 @@ redis.call('publish',ARGV[2],ARGV[3])
 return 1`
 
 export async function sendChat(session,input,store){
+  if(session.host) throw new GameError('방장은 채팅을 읽을 수만 있어요.')
   const text=typeof input==='string'?input.trim().replace(/[\r\n]+/g,' '):''
   if(!text || [...text].length>100) throw new GameError('채팅은 1~100자로 입력하세요.')
   const {code,myName:name,host}=session

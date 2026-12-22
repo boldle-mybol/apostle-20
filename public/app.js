@@ -194,6 +194,8 @@ function render(s){
   $('home').hidden=true
   const entering=$('room').hidden
   $('room').hidden=false
+  $('chatForm').hidden=s.host
+  $('chatReadOnly').hidden=!s.host
   if(entering) layoutFeeds()
   $('number').textContent=s.code
   $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
@@ -382,7 +384,7 @@ function showChat(batch,snapshot=false){
 $('chatForm').onsubmit=async e=>{
   e.preventDefault()
   const button=$('chatSend'),status=$('chatStatus'),text=chatInput.value.trim()
-  if(button.disabled||!state||expired) return
+  if(button.disabled||!state||state.host||expired) return
   if(!text||[...text].length>100){
     status.textContent='채팅은 1~100자로 입력하세요.'
     return
