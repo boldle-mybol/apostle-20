@@ -35,8 +35,8 @@ progress{width:100%;accent-color:#5741cc}
 #replies button{width:auto;flex:1 0 auto}
 #pendingQuestion,.row span{overflow-wrap:anywhere;min-width:0;unicode-bidi:plaintext}
 .row .neutral{color:#5741cc}
-#controls nav button{padding-inline:3px}
-@media(max-width:390px){#options{flex-direction:column;gap:0}#controls nav{gap:4px}#controls nav button{font-size:13px}}
+#attributes{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #dadce7}
+@media(max-width:390px){#options{flex-direction:column;gap:0}}
 #traits{display:flex;align-items:center;gap:.35em;white-space:nowrap;margin-bottom:1em;color:#5741cc;font-size:1rem}
 #traits span,#traits img{width:1em;height:1em;line-height:1;object-fit:contain}
 #traits span:last-of-type{margin-right:.4em}
@@ -100,7 +100,6 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
   #status{font-size:15px}
   progress{display:block;height:8px;margin:4px 0 8px}
   #denialNotice,#hostHint{font-size:13px;padding:6px 8px;margin:6px 0 10px}
-  #controls nav{margin-bottom:6px}
   #room input,#room select,#room .primary,#room nav button,#replies button{padding-block:8px;min-height:44px}
   #options{flex-direction:row;gap:5px}
   #field{flex:1.65 1 0}#value{flex:1 1 0}

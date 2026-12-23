@@ -4,7 +4,7 @@ import {dataLines} from './events.js'
 import {labels,titles,replies,autoFields,remaining,pending,hasAttributeKeyword} from './schema.js'
 const $=id=>document.getElementById(id)
 const invite=roomCode(new URLSearchParams(location.search).get('room')||'')
-let state,rows=[],mode,move,busy=false,timer,notice
+let state,rows=[],mode,busy=false,timer,notice
 function message(text){
   $('error').textContent=text
   clearTimeout(notice)
@@ -25,31 +25,27 @@ function setup(action){
   $('picker').hidden=mode==='join'
   $('enter').textContent=mode==='create'?'방 만들기':'참여하기'
 }
-function pick(action){
-  move=action
-  tabs('ask','guess',move)
-  $('manual').classList.toggle('active',move==='manual')
-  $('options').hidden=move!=='ask'
-  $('custom').hidden=move!=='manual'
-  $('picker').hidden=move!=='guess'
-  updateSubmit()
+function canAskDirectly(){
+  return state && !state.end && state.chances>1
 }
 let until=0, countdown
 function updateSubmit(){
   clearTimeout(countdown)
   const seconds=Math.ceil((until-Date.now())/1000)
-  $('submit').disabled=busy||seconds>0
+  $('ask').disabled=$('submit').disabled=busy||seconds>0
   if(seconds>0){
-    $('submit').textContent=seconds+'초 후 제출 가능'
+    $('ask').textContent=$('submit').textContent=seconds+'초 후 제출 가능'
     countdown=setTimeout(updateSubmit,250)
     return
   }
-  $('submit').textContent=move==='guess'?'정답 제출 · 1회 사용':move==='ask'?'속성 질문 · 1회 사용':'직접 질문 · 1회 사용'
+  $('ask').textContent='속성 질문'
+  $('submit').textContent=selected || !canAskDirectly()?'정답 제출':'직접 질문'
 }
 let selected
 const input=$('search'), matches=$('matches')
 function choose(c){
   selected=c
+  updateSubmit()
   input.value=c?.name??''
   matches.hidden=true
   $('info').textContent=c?Object.keys(labels).map(k=>labels[k][c.attributes[k]]).join(' · '):''
@@ -57,7 +53,8 @@ function choose(c){
 function search(){
   const q=input.value.trim().toLowerCase()
   const results=rows.filter(c=>[c.name,...c.aliases].some(n=>n.toLowerCase().includes(q)))
-  selected=results.find(c=>c.name.toLowerCase()===q)
+  selected=results.find(c=>c.name===input.value.trim())
+  updateSubmit()
   $('info').textContent=selected?Object.keys(labels).map(k=>labels[k][selected.attributes[k]]).join(' · '):''
   matches.replaceChildren(...results.map(c=>{
     const button=document.createElement('button')
@@ -67,7 +64,7 @@ function search(){
   }))
   if(!results.length) matches.textContent='일치하는 사도가 없어요.'
   matches.scrollTop=0
-  matches.hidden=false
+  matches.hidden=canAskDirectly() && (!q || !results.length)
 }
 input.onfocus=search
 input.onclick=()=>{if(matches.hidden) search()}
@@ -78,6 +75,7 @@ input.onkeydown=e=>{
   if(e.key==='ArrowDown'){e.preventDefault(); matches.querySelector('button')?.focus()}
   if(e.key==='Enter'&&!matches.hidden){
     if(selected) choose(selected)
+    else if(canAskDirectly()) matches.hidden=true
     else matches.querySelector('button')?.click()
   }
 }
@@ -89,8 +87,7 @@ function updateFields(history){
   const available=state.chances<2?[]:autoFields.filter(field=>remaining(history,field)>0)
   options($('field'),available.map(field=>[field,titles[field]+' · '+remaining(history,field)+'회 남음']))
   if(available.includes(previous)) $('field').value=previous
-  $('ask').disabled=!available.length
-  if(!available.length && move==='ask') pick('manual')
+  $('attributes').hidden=!available.length
   if(available.length) $('field').onchange()
 }
 $('field').onchange=()=>{
@@ -181,7 +178,6 @@ function showPending(s){
   }
 }
 for(const id of ['create','join']) $(id).onclick=()=>setup(id)
-for(const id of ['ask','manual','guess']) $(id).onclick=()=>pick(id)
 $('code').value=invite||''
 // Read the full clipboard before the browser applies maxlength.
 $('code').onpaste=e=>{
@@ -224,9 +220,8 @@ function showNextGame(s,previous){
     choose(null)
     $(s.end?'nextPicker':'target').append($('picker'))
     $('caption').textContent=s.end?'다음 게임의 비밀 사도':'정답 후보'
-    pick('manual')
-    $('picker').hidden=!s.end
-    $('question').value=''
+    $('picker').hidden=false
+    if(s.end) input.placeholder='이름 또는 별칭 검색'
     if(s.end){
       $('nextPicker').append($('privacy'),$('denialSettings'))
       $('privacy').hidden=false
@@ -282,12 +277,12 @@ function render(s){
   $('answer').textContent=s.answer?'정답은 '+s.answer+(s.end?'':' · 방장에게만 보여요'):''
   showNextGame(s,previousState)
   const finalTurn=s.chances===1 && !pending(s.history) && !s.end
-  $('actions').hidden=finalTurn
-  if(finalTurn){
-    $('status').textContent='마지막 1회 · 정답 도전만 가능해요'
-    if(move!=='guess') choose(null)
-    pick('guess')
-  }else updateFields(s.history)
+  if(finalTurn) $('status').textContent='마지막 1회 · 정답 도전만 가능해요'
+  if(!s.end){
+    $('caption').textContent=finalTurn?'정답 후보':'사도명과 일치하면 정답으로 제출돼요.'
+    input.placeholder=finalTurn?'이름 또는 별칭 검색':'질문을 쓰거나 사도 이름을 검색하세요'
+  }
+  updateFields(s.history)
   showTraits(s)
   showHostStatus(s)
   showPending(s)
@@ -512,7 +507,7 @@ async function send(action,extra={}){
     return message('방 비밀번호를 입력하세요.')
   }
   busy=true
-  $('submit').disabled=$('enter').disabled=$('randomJoin').disabled=true
+  $('ask').disabled=$('submit').disabled=$('enter').disabled=$('randomJoin').disabled=true
   if(action==='random') $('randomJoin').textContent='참여할 방을 찾고 있어요…'
   try{
     let response=action==='random'?await joinRandom(requestGame):await requestGame({
@@ -542,7 +537,7 @@ async function send(action,extra={}){
       location.reload()
       return
     }
-    if(action==='manual' && $('question').value===extra.question) $('question').value=''
+    if((action==='manual' && input.value===extra.question) || (action==='guess' && selected?.id===extra.id)) choose(null)
     render(data)
   }catch{message('연결을 확인해 주세요.')}
   finally{
@@ -563,16 +558,14 @@ $('enter').onclick=()=>{
   return send(request.action,{...request,password:$('joinPassword').value})
 }
 $('submit').onclick=()=>{
-  if(move==='manual'){
-    const question=$('question').value
-    if(hasAttributeKeyword(question) && !window.confirm(
-      '속성 키워드가 포함되어 있어요. 속성을 직접 물으면 방장이 ‘답변 불가’를 선택할 수 있어요.\n답변 불가여도 공동 기회 1회가 차감됩니다. 그대로 제출할까요?'
-    )) return
-    return send(move,{question})
-  }
-  if(move==='guess') return send(move,{id:selected?.id})
-  return send(move,{field:$('field').value,value:$('value').value})
+  if(selected || !canAskDirectly()) return send('guess',{id:selected?.id})
+  const question=input.value
+  if(hasAttributeKeyword(question) && !window.confirm(
+    '속성 키워드가 포함되어 있어요. 속성을 직접 물으면 방장이 ‘답변 불가’를 선택할 수 있어요.\n답변 불가여도 공동 기회 1회가 차감됩니다. 그대로 제출할까요?'
+  )) return
+  return send('manual',{question})
 }
+$('ask').onclick=()=>send('ask',{field:$('field').value,value:$('value').value})
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);message('초대 링크를 복사했어요.')}
   catch{message('주소창의 링크를 공유하세요.')}

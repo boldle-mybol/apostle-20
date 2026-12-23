@@ -16,7 +16,7 @@
 <p>닉네임은 입장할 때 무작위로 정해져요. 공개 방만 랜덤 참여가 가능해요.</p>
 <label id="invite">방 코드<input id="code" maxlength="8" placeholder="8자리 코드 또는 초대 링크 붙여넣기"></label>
 <label id="joinAccess" hidden>방 비밀번호<input id="joinPassword" type="password" maxlength="64" autocomplete="off" placeholder="공개 방은 비워 두세요"></label>
-<div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
+<div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" maxlength="120" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
 <div id="matches" hidden></div><p id="info"></p></div>
 <div id="privacy">
 <label><input type="checkbox" id="privateRoom" role="switch" autocomplete="off"> 비공개 방</label>
@@ -58,13 +58,13 @@
 <button class="primary" id="restart">새 게임 시작</button>
 </section>
 <div id="controls">
-<nav id="actions"><button id="manual">직접 질문</button><button id="ask">속성 질문</button><button id="guess">정답 도전</button></nav>
+<div id="attributes">
+<label for="field">속성 질문</label>
 <div id="options"><select aria-label="속성" id="field"></select><select aria-label="값" id="value"></select></div>
-<label id="custom" hidden>방장에게 질문하기
-<input id="question" maxlength="120" placeholder="사도에 대한 질문을 해주세요" autocomplete="off">
-</label>
+<button class="primary" id="ask">속성 질문</button>
+</div>
 <div id="target"></div>
-<button class="primary" id="submit"></button>
+<button class="primary" id="submit" aria-live="polite"></button>
 </div></article>
 </div>
 <section id="activity" aria-label="방 소식">
