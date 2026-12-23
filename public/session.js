@@ -1,16 +1,34 @@
 import {roomCode} from './invite.js'
 
 // Only the server can determine whether a room and its token are still valid.
-export function remember(code,token){
+export function remember(code,token,name,privateRoom=false){
+  if(privateRoom){
+    forget(code)
+    try{
+      sessionStorage.setItem('a20:name:'+code,name)
+      sessionStorage.setItem(code,token)
+      return true
+    }catch{return false}
+  }
   try{
+    if(name) localStorage.setItem('a20:name:'+code,name)
     localStorage.setItem('a20:session:'+code,token)
     return true
   }catch{
-    try{sessionStorage.setItem(code,token)}catch{}
+    try{
+      if(name) sessionStorage.setItem('a20:name:'+code,name)
+      sessionStorage.setItem(code,token)
+    }catch{}
     return false
   }
 }
+export function previousName(code){
+  try{const name=localStorage.getItem('a20:name:'+code);if(name) return name}catch{}
+  try{return sessionStorage.getItem('a20:name:'+code)}catch{}
+}
 export function forget(code){
+  try{localStorage.removeItem('a20:name:'+code)}catch{}
+  try{sessionStorage.removeItem('a20:name:'+code)}catch{}
   try{localStorage.removeItem('a20:session:'+code)}catch{}
   try{sessionStorage.removeItem(code)}catch{}
 }
@@ -33,7 +51,7 @@ export async function joinRandom(request){
     const {code}=await match.json()
     const session=entry(code)
     const response=await request({...session,randomJoin:true})
-    if(response.status===400){
+    if(response.status===400 || response.status===409){
       if(session.token) forget(code)
       continue
     }
@@ -48,8 +66,8 @@ export async function joinRandom(request){
 
 export async function confirmLeave(state,request,confirm=window.confirm.bind(window)){
   if(!state.host) return true
-  const warning=state.end?'지금 나가면 접속 중인 참가자 중 한 명이 무작위로 방장이 됩니다.':
-    '지금 나가면 게임이 즉시 종료되고 정답이 공개됩니다. 접속 중인 참가자 중 한 명에게 방장이 무작위로 넘어갑니다.'
+  const warning=state.end?'나가도 방 종료 예정 시간은 그대로예요.':
+    '지금 나가면 게임이 즉시 종료되고 정답이 공개됩니다. 60초 안에 새 게임을 시작하지 않으면 방이 사라집니다.'
   if(!confirm(warning+' 나가시겠어요?')) return false
   let response,data
   try{

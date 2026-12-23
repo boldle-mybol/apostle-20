@@ -1,28 +1,23 @@
-import {updatePresence,reconnectGrace,candidates,passHost,promote,hostLease} from './presence.js'
-import {openRooms,roomTTL,saveRoom,randomRoom} from './rooms.js'
-import {randomBytes,randomUUID,randomInt} from 'node:crypto'
+import {connectedUntil,updatePresence,reconnectGrace,hostLease} from './presence.js'
+import {openRooms,closingDelay,saveRoom,randomRoom} from './rooms.js'
+import {randomBytes,randomUUID,randomInt,scrypt,timingSafeEqual} from 'node:crypto'
+import {promisify} from 'node:util'
 import rows from './data/characters/characters.json' with {type:'json'}
 import {validate,labels,titles,replies,autoFields,remaining,pending} from './public/schema.js'
 const db = validate(rows)
-const traits=[
-  ['졸린', '용감한', '신난', '느긋한', '엉뚱한', '씩씩한', '부지런한', '조용한', '유쾌한', '당당한'],
-  ['장난스러운', '쾌활한', '수줍은', '명랑한', '재빠른', '다정한', '친절한', '상냥한', '차분한', '든든한'],
-  ['귀여운', '깜찍한', '사랑스러운', '포근한', '따뜻한', '푸근한', '온화한', '너그러운', '순한', '착한'],
-  ['영리한', '똑똑한', '현명한', '지혜로운', '예리한', '꼼꼼한', '신중한', '치밀한', '노련한', '기발한'],
-  ['진지한', '대담한', '과감한', '침착한', '의젓한', '굳센', '강인한', '의연한', '묵묵한', '멋진'],
-  ['발랄한', '활기찬', '활발한', '산뜻한', '상큼한', '해맑은', '밝은', '반가운', '행복한', '즐거운'],
-  ['배고픈', '배부른', '나른한', '느린', '어리둥절한', '심심한', '바쁜', '한가한', '쑥스러운', '궁금한'],
-  ['말랑한', '폭신한', '푹신한', '보송한', '뽀송뽀송한', '동그란', '둥글둥글한', '쫀득한', '달콤한', '고소한'],
-  ['신비로운', '수상한', '비밀스러운', '특별한', '독특한', '엉성한', '어설픈', '소심한', '얌전한', '솔직한'],
-  ['자유로운', '평화로운', '여유로운', '낭만적인', '근사한', '화려한', '눈부신', '찬란한', '소중한', '기운찬'],
-].flat()
-export const nicknames=Object.freeze(traits.map(trait=>trait+' 교주'))
-function nickname(players){
+const prefixes=Object.entries(labels.personality)
+  .filter(([key])=>key!=='resonance')
+  .map(([key,name])=>name+(key==='mad'?'어린':'한'))
+  .concat('따잇하는')
+const nouns=[...Object.values(labels.race),'해적']
+export const nicknames=Object.freeze(prefixes.flatMap(prefix=>nouns.map(noun=>prefix+' '+noun)))
+function nickname(players,previousName){
   const used=new Set(players.map(p=>p.name))
-  const available=nicknames.filter(name=>!used.has(name))
+  const available=nicknames.filter(name=>name!==previousName && !used.has(name))
   return available[randomInt(available.length)]
 }
 export class GameError extends Error {}
+export class NewGameError extends GameError {}
 export class RateError extends GameError {
   constructor(seconds){
     super(seconds+'초 후 다시 시도하세요.')
@@ -32,6 +27,12 @@ export class RateError extends GameError {
 function check(ok,message='잘못된 요청입니다.') {
   if (!ok) throw new GameError(message)
 }
+const deriveKey=promisify(scrypt)
+async function passwordKey(password,salt){
+  check(typeof password==='string' && password.trim() && password.length<=64,'방 비밀번호를 1~64자로 입력하세요.')
+  return deriveKey(password,salt,32)
+}
+
 // Preserve the original one-chance price for entries saved before costs were recorded.
 function chancesLeft(history){
   return history.reduce((left,h)=>left-(h.cost??1),20)
@@ -50,50 +51,58 @@ export async function play(b,redis,now=Date.now(),presence=null,retries=3) {
   const key='a20:'+code
   const raw=creating?null:await redis('GET',key)
   check(creating||raw,'방이 없거나 만료됐어요.')
-  const room=creating?{players:[],history:[],version:0}:JSON.parse(raw)
+  let room=creating?{players:[],history:[],version:0}:JSON.parse(raw)
+  // Reserve the closing minute even if every stream disconnects before timeout.
+  const deadline=room.closeAt??(room.end?now+closingDelay:room.hostUntil+reconnectGrace+closingDelay)
+  check(creating || now<deadline,'방이 종료됐어요.')
+  if(room.access){
+    check(!b.randomJoin,'비공개 방은 랜덤 참여할 수 없어요.')
+    if(action==='join'){
+      const key=await passwordKey(b.password,room.access.salt)
+      check(timingSafeEqual(key,Buffer.from(room.access.hash,'hex')),'방 비밀번호가 일치하지 않아요.')
+    }
+  }
   let me=room.players.find(p=>p.token===token)
+  if(!creating && action!=='join' && !me && room.round>1) throw new NewGameError('새 게임이 시작됐어요. 새로고침해 주세요.')
   if(!creating && action!=='join') check(me,'입장 정보가 만료됐어요.')
+  const needsDeadline=room.end && !room.closeAt
   const {changed:presenceChanged,notify:statusChanged}=updatePresence(room,me,now,presence)
   room.round??=1
   if(b.round!==undefined && action!=='poll') check(b.round===room.round,'새 게임이 시작됐어요.')
   if(action==='join' && b.randomJoin) check(room.hostUntil>now,'방장 연결이 끊겼어요.')
-  if (creating || action==='join') {
+  if(action==='restart'){
+    check(room.end,'게임 종료 후에 다시 시작할 수 있어요.')
+    room={players:[],history:[],version:0,round:room.round+1,hostUntil:now+hostLease}
+  }
+  const starting=creating || action==='restart'
+  if (starting || action==='join') {
     check(room.players.length<51 && !room.end,'입장할 수 없는 방입니다.')
-    me={token:randomUUID(),name:nickname(room.players)}
+    me={token:randomUUID(),name:nickname(room.players,me?.name??b.previousName)}
     room.players.push(me)
   }
   check(me,'입장 정보가 만료됐어요.')
   const wasHost=me===room.players[0]
   const last=room.history.at(-1)
   if(last?.revealAt<=now) delete last.revealAt
-  if(creating){
+  if(starting){
     room.denialLimit=b.denialLimit===undefined?0:b.denialLimit
     check([0,1,2,3].includes(room.denialLimit),'부정은 끄거나 1~3회로 설정하세요.')
   }
   const denialLimit=room.denialLimit??3
-  if(creating || action==='restart'){
-    if(!creating){
-      check(wasHost && room.end,'게임 종료 후 방장만 다시 시작할 수 있어요.')
-      room.round++
-      room.history=[]
-      delete room.end
-      for(const player of room.players) delete player.nextMove
-      room.hostUntil=now+hostLease
-    }
+  if(starting){
     check(db.has(id),'사도를 선택하세요.')
+    if(b.privateRoom || b.password!==undefined){
+      const salt=randomBytes(16).toString('hex')
+      const hash=await passwordKey(b.password,salt)
+      room.access={salt,hash:hash.toString('hex')}
+    }
     room.answer=db.get(id)
     room.started=true
-  }else if(action==='transfer'){
-    check(wasHost && room.end,'게임 종료 후 방장만 인계할 수 있어요.')
-    const target=candidates(room,now).find(p=>p.name===b.target)
-    check(target,'접속 중인 참가자를 선택하세요.')
-    promote(room,target)
   }else if(action==='leave'){
     check(wasHost,'방장만 게임을 종료할 수 있어요.')
     room.end??='방장이 나가서 게임이 종료됐어요.'
     delete me.links
     room.hostUntil=now
-    passHost(room,now)
   } else if(action==='deny'){
     check(wasHost && !room.end && last?.revealAt>now && last.kind==='ask' && b.turn===room.history.length,'부정할 수 있는 질문이 없어요.')
     check(!last.denied && room.history.filter(h=>h.denied).length<denialLimit,'부정 기회를 사용할 수 없어요.')
@@ -140,19 +149,21 @@ export async function play(b,redis,now=Date.now(),presence=null,retries=3) {
     room.end='20번의 기회를 모두 썼어요.'
   }
   if(room.end){
+    room.closeAt??=Math.min(now+closingDelay,deadline)
     if(last?.revealAt) delete last.revealAt
     if(last?.kind==='manual' && !last.reply) last.reply='미답변'
   }
   const host=me===room.players[0]
   const away=!room.end && room.hostUntil<=now
-  if (action!=='poll' || presenceChanged) {
+  if (action!=='poll' || presenceChanged || needsDeadline) {
     // Denial only changes the host view until the scheduled reveal.
     const silent=action==='poll' && !statusChanged
-    if(action!=='deny' && !silent) room.version++
+    if((action!=='deny' || statusChanged) && !silent) room.version++
     const next=JSON.stringify(room)
-    const available=!room.end && !away && room.players.length<51
+    const available=!room.access && !room.end && !away && room.players.length<51
+    const expiresAt=room.closeAt??room.hostUntil+reconnectGrace+closingDelay
     const saved=await redis('EVAL',saveRoom,3,key,key+':chat',openRooms,
-      raw||'',next,'a20-'+code,String(room.version),roomTTL,available?'open':'closed',now,room.hostUntil??0,silent?'silent':'notify')
+      raw||'',next,'a20-'+code,String(room.version),expiresAt,available?'open':'closed',now,room.hostUntil??0,silent?'silent':'notify',action)
     if(!saved && retries && !creating && action!=='join'){
       return play(b,redis,now,presence,retries-1)
     }
@@ -165,9 +176,11 @@ export async function play(b,redis,now=Date.now(),presence=null,retries=3) {
   if(action==='poll' && version===b.version) return null
   const history=(host || room.end)?room.history:room.history.map(({denied,...h})=>
     h.revealAt?{kind:'ask',name:h.name,revealAt:h.revealAt,cost:1}:h)
-  const privateInfo=host?{attributes:room.answer.attributes,denials:denialLimit-room.history.filter(h=>h.denied).length,successors:room.end?candidates(room,now).map(p=>p.name):undefined}:{}
+  const privateInfo=host?{attributes:room.answer.attributes,denials:denialLimit-room.history.filter(h=>h.denied).length}:{}
   const hostReturnIn=away?room.hostUntil+reconnectGrace-now:0
-  return {round:room.round,hostReturnIn,hostCheckAt:room.end?(room.hostUntil>now?room.hostUntil:undefined):room.hostUntil+(away?reconnectGrace:0),
+  const online=room.players.slice(1).filter(player=>connectedUntil(player)>now)
+  const guestCheckAt=online.length?Math.min(...online.map(connectedUntil)):undefined
+  return {onlineGuests:online.map(player=>player.name),guestCheckAt,privateRoom:!!room.access,round:room.round,hostReturnIn,closeIn:room.end?room.closeAt-now:undefined,hostCheckAt:room.end?room.closeAt:room.hostUntil+(away?reconnectGrace:0),
     chances,denialLimit,cooldown:Math.max(0,(me.nextMove||0)-now),code,host,myName:me.name,token:me.token,players:room.players.map(p=>p.name),version,revealIn:delay||0,...privateInfo,
     started:true,history,end:room.end,answer:host||room.end?room.answer.name:undefined}
 }

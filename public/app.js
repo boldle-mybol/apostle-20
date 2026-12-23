@@ -1,4 +1,4 @@
-import {remember,forget,entry,joinRandom,confirmLeave} from './session.js'
+import {remember,previousName,forget,entry,joinRandom,confirmLeave} from './session.js'
 import {roomCode} from './invite.js'
 import {dataLines} from './events.js'
 import {labels,titles,replies,autoFields,remaining,pending,hasAttributeKeyword} from './schema.js'
@@ -19,7 +19,8 @@ function tabs(a,b,choice){
 function setup(action){
   mode=action
   tabs('create','join',mode)
-  $('invite').hidden=mode==='create'
+  $('invite').hidden=$('joinAccess').hidden=mode==='create'
+  $('privacy').hidden=mode!=='create'
   $('denialSettings').hidden=mode!=='create'
   $('picker').hidden=mode==='join'
   $('enter').textContent=mode==='create'?'방 만들기':'참여하기'
@@ -192,57 +193,66 @@ $('code').onpaste=e=>{
   $('code').value=code
   if(!code) message('8자리 방 코드나 초대 링크를 확인하세요.')
 }
+function updatePrivacy(){
+  $('setPassword').hidden=!$('privateRoom').checked
+  $('newPassword').value=''
+}
+$('privateRoom').onchange=updatePrivacy
+updatePrivacy()
 function updateDenialSettings(){
   $('denialLimit').disabled=!$('allowDenial').checked
 }
 $('allowDenial').onchange=updateDenialSettings
 updateDenialSettings()
 setup(invite?'join':'create')
+let closeTimer
 function showNextGame(s,previous){
-  const newRound=previous && s.round!==previous.round
-  const managing=s.host && !!s.end
   $('nextGame').hidden=!s.end
-  $('hostActions').hidden=!managing
-  if(previous && previous.players[0]!==s.players[0]){
-    message(s.host?'방장이 되었어요.':s.players[0]+' 님이 방장이 되었어요.')
+  clearInterval(closeTimer)
+  if(s.end){
+    $('roundNotice').hidden=true
+    const deadline=Date.now()+s.closeIn
+    const tick=()=>{
+      const left=Math.ceil((deadline-Date.now())/1000)
+      $('closing').textContent=left>0?'새 게임을 시작하지 않으면 '+left+'초 후 방이 사라져요.':'방 상태를 확인하고 있어요.'
+      if(left<=0) clearInterval(closeTimer)
+    }
+    closeTimer=setInterval(tick,500)
+    tick()
   }
-  if(newRound || previous?.host!==s.host || !!previous?.end!==!!s.end){
+  if(previous?.host!==s.host || !!previous?.end!==!!s.end){
     choose(null)
-    $(managing?'nextPicker':'target').append($('picker'))
-    $('caption').textContent=managing?'다음 게임의 비밀 사도':'정답 후보'
+    $(s.end?'nextPicker':'target').append($('picker'))
+    $('caption').textContent=s.end?'다음 게임의 비밀 사도':'정답 후보'
     pick('manual')
-    $('picker').hidden=!managing
+    $('picker').hidden=!s.end
     $('question').value=''
-    if(newRound){
-      $('gamePane').scrollTop=0
-      unread.log=0
-      $('logTab').querySelector('span').hidden=true
-      if(activeFeed==='chat') $('preview').hidden=true
-      message(s.round+'번째 게임이 시작됐어요.')
+    if(s.end){
+      $('nextPicker').append($('privacy'),$('denialSettings'))
+      $('privacy').hidden=false
+      $('privateRoom').checked=s.privateRoom
+      updatePrivacy()
+      $('denialSettings').hidden=false
+      $('allowDenial').checked=false
+      $('denialLimit').value='3'
+      updateDenialSettings()
     }
   }
-  if(!s.end) return
-  $('nextHost').textContent=managing?'다음 게임을 시작하거나 방장을 넘겨주세요.':
-    s.players[0]+' 님이 다음 게임을 준비하고 있어요.'
-  if(!managing) return
-  const select=$('successor'),previousName=select.value
-  const online=s.successors
-  options(select,[['',online.length?'다음 방장 선택':'접속 중인 참가자 없음'],...online.map(name=>[name,name])])
-  if(online.includes(previousName)) select.value=previousName
-  select.disabled=!online.length
-  $('transfer').disabled=!select.value
+  $('nextHost').textContent='비밀 사도를 고르고 새 게임을 먼저 시작한 사람이 방장이 돼요.'
 }
-$('successor').onchange=()=>{$('transfer').disabled=!$('successor').value}
-$('transfer').onclick=()=>{
-  const target=$('successor').value
-  if(target && window.confirm(target+' 님에게 방장을 넘기시겠어요?')) send('transfer',{target})
+function gameSettings(){
+  const privateRoom=$('privateRoom').checked
+  return {id:selected?.id,privateRoom,password:privateRoom?$('newPassword').value:undefined,
+    denialLimit:$('allowDenial').checked?Number($('denialLimit').value):0}
 }
-$('restart').onclick=()=>send('restart',{id:selected?.id})
+$('restart').onclick=()=>send('restart',gameSettings())
 function render(s){
-  if(state && s.version<state.version) return
+  if(expired || state && s.version<state.version) return
   if(!state){
     history.replaceState(null,'','/?room='+s.code)
-    if(!remember(s.code,s.token)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
+    $('joinPassword').value=$('newPassword').value=''
+    $('privateBadge').hidden=!s.privateRoom
+    if(!remember(s.code,s.token,s.myName,s.privateRoom)) message('저장소가 차단되어 탭을 닫으면 복귀가 어려울 수 있어요.')
   }
   const previousState=state
   state=s
@@ -255,9 +265,9 @@ function render(s){
   $('chatReadOnly').hidden=!$('chatForm').hidden
   if(entering) layoutFeeds()
   $('number').textContent=s.code
-  $('count').textContent='방장 '+s.players[0]+' · 참가자 '+(s.players.length-1)+'명 (누적)'
+  $('count').textContent='방장 '+s.players[0]+' · 접속 중인 참가자 '+s.onlineGuests.length+'명'
   $('myName').textContent=(s.host?'방장 · ':'나 · ')+s.myName
-  $('names').textContent=s.players.join(' · ')
+  $('names').textContent=s.onlineGuests.join(' · ') || '현재 접속 중인 참가자가 없어요.'
   $('status').textContent=s.end||'공동 기회 '+s.chances+'회 남음'
   const notice=$('denialNotice')
   notice.hidden=s.host||!!s.end
@@ -317,6 +327,20 @@ function connect(){
   if(!state||expired||(document.hidden&&!state.host)||connection) return
   timer=setTimeout(receive,Math.max(0,retryAfter-Date.now()))
 }
+function roomClosed(restarted=false){
+  expired=true
+  clearInterval(closeTimer)
+  if(!restarted) forget(state.code)
+  disconnect()
+  $('chatSend').disabled=true
+  $('controls').hidden=$('waiting').hidden=$('nextGame').hidden=true
+  $('roundNotice').hidden=false
+  $('gamePane').scrollTop=0
+  $('roundNotice').textContent=restarted?'새 게임이 시작됐어요. 새로고침하면 새 닉네임으로 입장해요.':'방이 종료됐어요. 새 방을 만들거나 다른 방에 참여해 주세요.'
+  $('live').textContent=restarted?'새 게임 시작':'방 종료'
+  $('refresh').hidden=!restarted
+}
+$('refresh').onclick=()=>location.reload()
 async function receive(){
   const controller=new AbortController()
   connection=controller
@@ -333,14 +357,8 @@ async function receive(){
       headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
       body:JSON.stringify({action:'stream',code:state.code,token:state.token})
     })
-    if(response.status===400){
-      forget(state.code)
-      expired=true
-      $('chatSend').disabled=true
-      $('controls').hidden=$('waiting').hidden=true
-      $('live').textContent='방이 만료됐어요.'
-      return
-    }
+    if(response.status===409) return roomClosed(true)
+    if(response.status===400) return roomClosed()
     if(response.status===429) retryAfter=Date.now()+(Number(response.headers.get('Retry-After'))||10)*1000
     if(!response.ok) throw Error()
     for await(const line of dataLines(response.body,reset)){
@@ -348,6 +366,7 @@ async function receive(){
       delay=1000
       $('live').textContent='● 실시간 연결됨'
       const event=JSON.parse(line)
+      if(event.closed) return roomClosed(event.restarted)
       if(event.chat) showChat(event.chat,event.snapshot)
       else render(event)
     }
@@ -488,13 +507,22 @@ function requestGame(body){
 async function send(action,extra={}){
   if(busy) return
   if(['create','guess','restart'].includes(action)&&!selected) return message('검색 결과에서 사도를 선택하세요.')
+  if(extra.privateRoom && !extra.password.trim()){
+    $('newPassword').focus()
+    return message('방 비밀번호를 입력하세요.')
+  }
   busy=true
   $('submit').disabled=$('enter').disabled=$('randomJoin').disabled=true
   if(action==='random') $('randomJoin').textContent='참여할 방을 찾고 있어요…'
   try{
-    const response=action==='random'?await joinRandom(requestGame):await requestGame({
+    let response=action==='random'?await joinRandom(requestGame):await requestGame({
       action,code:state?.code,token:state?.token,version:state?.version,round:state?.round,turn:state?.history.length,...extra
     })
+    if(response.status===409 && action==='poll' && !state){
+      action='join'
+      response=await requestGame({action,code:extra.code,previousName:previousName(extra.code),password:extra.password})
+    }
+    if(response.status===409 && state) return roomClosed(true)
     if(response.status===204) return
     if(response.status===429){
       const seconds=Number(response.headers.get('Retry-After'))||5
@@ -507,6 +535,12 @@ async function send(action,extra={}){
         if(state) state.end=true
       }
       return message(data.error)
+    }
+    if(action==='restart'){
+      disconnect()
+      remember(data.code,data.token,data.myName,data.privateRoom)
+      location.reload()
+      return
     }
     if(action==='manual' && $('question').value===extra.question) $('question').value=''
     render(data)
@@ -522,12 +556,11 @@ async function send(action,extra={}){
 $('randomJoin').onclick=()=>send('random')
 $('enter').onclick=()=>{
   if(mode==='create'){
-    const denialLimit=$('allowDenial').checked?Number($('denialLimit').value):0
-    return send('create',{id:selected?.id,denialLimit})
+    return send('create',gameSettings())
   }
   const request=entry($('code').value)
   if(!request.code) return message('8자리 방 코드를 확인하세요.')
-  return send(request.action,request)
+  return send(request.action,{...request,password:$('joinPassword').value})
 }
 $('submit').onclick=()=>{
   if(move==='manual'){
@@ -547,12 +580,13 @@ $('copy').onclick=async()=>{
 $('leave').onclick=async()=>{
   $('leave').disabled=true
   try{
-    if(!await confirmLeave(state,requestGame)) return
+    if(!expired && !await confirmLeave(state,requestGame)) return
   }catch(error){
     return message(error.message)
   }finally{
     $('leave').disabled=false
   }
+  if(!expired && state.privateRoom) forget(state.code)
   location.assign('/')
 }
 function sizeRoom(){

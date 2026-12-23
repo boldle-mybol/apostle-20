@@ -1,6 +1,6 @@
 import {sendChat} from '../chat.js'
 import {stream} from '../stream.js'
-import {play,GameError,RateError} from '../game.js'
+import {play,NewGameError,GameError,RateError} from '../game.js'
 import {limitedPlay} from '../limits.js'
 async function redis(...args) {
   const url=process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
@@ -47,6 +47,7 @@ export async function handle(req,res,store,listen) {
     const result=await limitedPlay(body,ip,store,play)
     return result?res.status(200).json(result):res.status(204).end()
   } catch(e) {
+    if(e instanceof NewGameError) return reject(409,e.message)
     if(e instanceof RateError){
       res.setHeader('Retry-After',String(e.seconds))
       return reject(429,e.message)

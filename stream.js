@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {channelEvent} from './chat.js'
-import {play} from './game.js'
+import {play,NewGameError,GameError} from './game.js'
 import {dataLines} from './public/events.js'
 
 export async function* subscribe(channel,signal){
@@ -37,10 +37,17 @@ export async function stream(res,session,store,listen=subscribe){
     if(!res.write('data: '+JSON.stringify(data)+'\n\n')) stop()
   }
   async function refresh(){
-    const view=await play({action:'poll',code,token},store)
+    let view
+    try{
+      view=await play({action:'poll',code,token},store)
+    }catch(error){
+      if(!(error instanceof GameError)) throw error
+      if(!controller.signal.aborted) write({closed:true,restarted:error instanceof NewGameError})
+      return stop()
+    }
     if(view.version<version || controller.signal.aborted) return
     clearTimeout(refreshTimer)
-    const next=Math.min(view.hostCheckAt??Infinity,view.revealIn?view.history.at(-1).revealAt:Infinity)
+    const next=Math.min(view.guestCheckAt??Infinity,view.hostCheckAt??Infinity,view.revealIn?view.history.at(-1).revealAt:Infinity)
     if(Number.isFinite(next)){
       refreshTimer=setTimeout(()=>refresh().catch(stop),Math.max(1,next-Date.now()+1))
     }

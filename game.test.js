@@ -129,7 +129,7 @@ test('SSE parses fragmented Upstash events including subscription acknowledgemen
     if(previous===undefined) delete process.env.UPSTASH_REDIS_REST_URL
     else process.env.UPSTASH_REDIS_REST_URL=previous
   })
-  const message={id:'m',name:'교주',host:true,text:'반가워요, 여러분!'}
+  const message={id:'m',name:'순수한 요정',host:true,text:'반가워요, 여러분!'}
   const payload=Buffer.from(JSON.stringify(message)).toString('base64url')
   const body=Readable.toWeb(Readable.from(['data: sub','scribe,a20-AB,1\r\n\r\n:data\n','data: message,a20-AB,2\n\n','data: message,a20-AB,chat:'+payload+'\n\n'].map(x=>Buffer.from(x))))
   t.mock.method(globalThis,'fetch',async()=>new Response(body))
@@ -184,7 +184,9 @@ test('authenticated SSE, cooldown updates, reconnect snapshot and end', {timeout
   const {message}=await sendChat(await move(host,'poll'),'끝나고도 대화해요',store)
   assert.equal(message.host,true)
   assert.deepEqual((await delivered)[0],{chat:[message]})
-  resumed.emit('close')
+  const restarted=once(resumed,'view')
+  await move(b,'restart',{id:answer.id})
+  assert.deepEqual((await restarted)[0],{closed:true,restarted:true})
   await resumed.done
   assert.ok(resumed.ended)
 })
@@ -205,10 +207,12 @@ test('server assigns distinct names to a full room and preserves session names',
   await assert.rejects(play({action:'join',code},store))
 })
 
-test('100 unique 교주 nicknames',()=>{
-  assert.equal(nicknames.length,100)
-  assert.equal(new Set(nicknames).size,100)
-  assert.ok(nicknames.every(name=>name.endsWith(' 교주')))
+test('54 unique nicknames including pirates and excluding resonance',()=>{
+  assert.equal(nicknames.length,54)
+  assert.equal(new Set(nicknames).size,54)
+  for(const name of nicknames){
+    assert.match(name,/^(순수한|냉정한|광기어린|활발한|우울한|따잇하는) (요정|마녀|엘프|수인|정령|유령|용족|미스틱|해적)$/)
+  }
 })
 
 test('room starts on creation and first guest can ask immediately',async()=>{
@@ -232,15 +236,15 @@ test('paste a room code or invitation URL',()=>{
 })
 
 import {entry,remember,forget,joinRandom,confirmLeave} from './public/session.js'
-function mockSessionStorage(t){
-  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+function mockSessionStorage(t,storage='localStorage'){
+  const original=Object.getOwnPropertyDescriptor(globalThis,storage)
   const data=new Map()
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+  Object.defineProperty(globalThis,storage,{configurable:true,value:{
     setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k),removeItem:k=>data.delete(k)
   }})
   t.after(()=>{
-    if(original) Object.defineProperty(globalThis,'localStorage',original)
-    else delete globalThis.localStorage
+    if(original) Object.defineProperty(globalThis,storage,original)
+    else delete globalThis[storage]
   })
 }
 test('reopening by invite or code resumes host and guest without resetting cooldown',async t=>{
@@ -593,8 +597,10 @@ test('SSE close, reconnect and explicit host exit reach listeners', {timeout:300
   }
   const h=open(host)
   await once(h,'view')
+  const joined=once(h,'view')
   const g=open(guest)
   await once(g,'view')
+  assert.deepEqual((await joined)[0].onlineGuests,[guest.myName])
   const away=once(g,'view')
   h.emit('close')
   await h.done
@@ -606,8 +612,10 @@ test('SSE close, reconnect and explicit host exit reach listeners', {timeout:300
   const end=once(g,'view')
   await play({action:'leave',code,token:host.token},store)
   assert.equal((await end)[0].answer,answer.name)
-  h2.emit('close')
+  const left=once(h2,'view')
   g.emit('close')
+  assert.deepEqual((await left)[0].onlineGuests,[])
+  h2.emit('close')
   await Promise.all([g.done,h2.done])
 })
 
@@ -639,47 +647,54 @@ test('lost host heartbeat triggers a grace period even without a close event',as
   assert.equal((await poll(guest,170000)).answer,answer.name)
 })
 
-test('transfer after a win and restart with the same players, chat and fresh game state',async()=>{
+test('only the first restart wins and only the room code survives',async()=>{
   const store=memory()
   const host=await play({action:'create',id:answer.id,denialLimit:2},store)
   const {code}=host
   const guest=await play({action:'join',code},store)
-  const offline=await play({action:'join',code},store)
-  const move=(p,action,extra={},event)=>play({code,token:p.token,action,...extra},store,Date.now(),event)
-  for(const p of [host,guest]) await move(p,'poll',{}, {type:'open',id:p.myName})
-  await assert.rejects(move(host,'transfer',{target:guest.myName}),/종료 후/)
+  const move=(p,action,extra={})=>play({code,token:p.token,action,...extra},store)
   await assert.rejects(move(host,'restart',{id:answer.id}),/종료 후/)
   await move(guest,'guess',{id:answer.id,turn:0})
   const ended=await move(host,'poll')
-  assert.deepEqual(ended.successors,[guest.myName])
   await sendChat(ended,'다음 판도 같이 해요',store)
-  await assert.rejects(move(host,'transfer',{target:offline.myName}),/접속 중/)
-  await assert.rejects(move(guest,'transfer',{target:host.myName}),/방장만/)
-  const former=await move(host,'transfer',{target:guest.myName})
-  assert.equal(former.host,false)
-  assert.equal(former.players[0],guest.myName)
-  await assert.rejects(move(host,'restart',{id:answer.id}),/방장만/)
-  const beforeRestart=await move(guest,'poll')
-  const next=await move(guest,'restart',{id:others[0].id,round:1})
-  await assert.rejects(sendChat(beforeRestart,'늦은 메시지',store),/바뀌었어요/)
+  await assert.rejects(move(host,'transfer',{target:guest.myName}))
+  const [winner,loser]=await Promise.allSettled([guest,host].map(p=>
+    move(p,'restart',{id:others[0].id,round:1})))
+  assert.equal(winner.status,'fulfilled')
+  assert.match(loser.reason.message,/새 게임/)
+  const next=winner.value
   assert.equal(next.host,true)
+  assert.equal(next.code,code)
+  assert.notEqual(next.token,guest.token)
+  assert.notEqual(next.myName,guest.myName)
+  assert.deepEqual(next.players,[next.myName])
   assert.equal(next.answer,others[0].name)
-  assert.equal(next.round,2)
-  assert.equal(next.denials,2)
+  assert.equal(next.denials,0)
   assert.equal(next.cooldown,0)
-  assert.equal(next.end,undefined)
+  assert.equal(next.closeIn,undefined)
   assert.deepEqual(next.history,[])
   assert.equal(next.chances,20)
-  assert.equal(next.code,code)
-  assert.deepEqual(next.players,former.players)
-  assert.equal((await store('LRANGE','a20:'+code+':chat',-50,-1)).length,1)
-  assert.equal((await move(host,'poll')).answer,undefined)
-  await assert.rejects(sendChat(next,'힌트',store),/방장은/)
-  await assert.rejects(move(host,'guess',{id:answer.id,turn:0,round:1}),/새 게임/)
-  assert.equal((await move(host,'guess',{id:others[0].id,turn:0,round:2})).answer,others[0].name)
+  assert.deepEqual(await store('LRANGE','a20:'+code+':chat',-50,-1),[])
+  await assert.rejects(sendChat(ended,'늦은 메시지',store),/바뀌었어요/)
+  for(const p of [host,guest]) await assert.rejects(move(p,'poll'),/새 게임/)
+  const fresh=await play({action:'join',code,previousName:host.myName},store)
+  assert.notEqual(fresh.myName,host.myName)
+  assert.equal(fresh.answer,undefined)
 })
 
-for(const reason of ['leave','timeout','close']) test('automatic succession to an online guest on '+reason,async()=>{
+test('room deadline survives chat, repeat leave and heartbeats',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store,0)
+  const move=(action,now,event)=>play({code:host.code,token:host.token,action},store,now,event)
+  const ended=await move('leave',100)
+  assert.equal(ended.closeIn,60000)
+  await sendChat(ended,'안녕',store)
+  assert.equal((await move('leave',10100)).closeIn,50000)
+  assert.equal((await move('poll',60099,{type:'renew',id:'a'})).closeIn,1)
+  await assert.rejects(move('poll',60100),/종료/)
+})
+
+for(const reason of ['leave','timeout','close']) test('no automatic succession on '+reason,async()=>{
   const store=memory()
   const host=await play({action:'create',id:answer.id},store)
   const {code}=host
@@ -697,12 +712,112 @@ for(const reason of ['leave','timeout','close']) test('automatic succession to a
   if(reason==='timeout'){
     for(let i=0;i<8;i++){now+=15000;await link(a,'renew')}
   }
-  const promoted=await play({action:'poll',code,token:a.token},store,now)
-  assert.ok(promoted.end)
-  assert.equal(promoted.host,true)
-  assert.equal(promoted.answer,answer.name)
-  assert.deepEqual(promoted.successors,[])
+  const view=await play({action:'poll',code,token:a.token},store,now)
+  assert.ok(view.end)
+  assert.equal(view.host,false)
+  assert.equal(view.answer,answer.name)
+  assert.equal(view.players[0],host.myName)
   const restarted=await play({action:'restart',code,token:a.token,id:others[0].id},store,now)
   assert.equal(restarted.round,2)
-  assert.equal((await link(host,'open')).host,false)
+  await assert.rejects(link(host,'open'),/새 게임/)
+})
+
+test('ended rooms expire with chat and send a closure event', {timeout:3000},async()=>{
+  const store=memory()
+  const {code,token}=await play({action:'create',id:answer.id},store)
+  const ended=await play({action:'leave',code,token},store,Date.now()-59800)
+  await sendChat(ended,'끝',store)
+  const events=[]
+  const res=Object.assign(new EventEmitter(),{
+    setHeader(){},end(){},write(line){
+      if(line.startsWith('data:')) events.push(JSON.parse(line.slice(5)))
+      return true
+    }
+  })
+  const body={action:'stream',code,token}
+  await handle({method:'POST',headers:{'content-type':'application/json','x-vercel-forwarded-for':'192.0.2.1'},body},res,store,store.listen)
+  assert.deepEqual(events.at(-1),{closed:true,restarted:false})
+  assert.equal(await store('GET','a20:'+code),undefined)
+  assert.deepEqual(await store('LRANGE','a20:'+code+':chat',-50,-1),[])
+})
+
+test('private rooms require a password and stay out of random matching',async()=>{
+  const store=memory()
+  const create={action:'create',id:answer.id,privateRoom:true}
+  for(const password of [undefined,'','   ','x'.repeat(65),1234]){
+    await assert.rejects(play({...create,password},store),/비밀번호/)
+  }
+  const password='비밀 방 2486'
+  const host=await play({...create,password},store)
+  const {code,token}=host
+  const join={action:'join',code}
+  assert.equal(host.privateRoom,true)
+  await assert.rejects(play(join,store),/비밀번호/)
+  await assert.rejects(play({...join,password:'틀림'},store),/비밀번호/)
+  await assert.rejects(play({...join,password,randomJoin:true},store),/비공개/)
+  const guest=await play({...join,password},store)
+  assert.equal(guest.players.length,2)
+  const renewed=await play({action:'poll',code,token},store,Date.now(),{type:'renew',id:'host'})
+  const raw=await store('GET','a20:'+code)
+  assert(!raw.includes(password))
+  const {salt,hash}=JSON.parse(raw).access
+  for(const view of [host,guest,renewed]){
+    assert(view.privateRoom)
+    for(const secret of [password,salt,hash]) assert(!JSON.stringify(view).includes(secret))
+  }
+  await assert.rejects(play({action:'random'},store),/참여할 수 있는 방/)
+  const other=await play({action:'create',id:answer.id},store)
+  assert.deepEqual(await play({action:'random'},store),{code:other.code})
+})
+
+test('a new game in the same room uses its own privacy settings',async()=>{
+  const store=memory()
+  const {code,token}=await play({action:'create',id:answer.id},store)
+  await play({action:'leave',code,token},store)
+  const restart={action:'restart',code,id:answer.id}
+  const next=await play({...restart,token,privateRoom:true,password:'new-game'},store)
+  await assert.rejects(play({action:'random'},store),/참여할 수 있는 방/)
+  await assert.rejects(play({action:'join',code},store),/비밀번호/)
+  await assert.rejects(play({action:'poll',code,token},store),/새 게임/)
+  const guest=await play({action:'join',code,password:'new-game'},store)
+  await play({action:'leave',code,token:next.token},store)
+  const open=await play({...restart,token:guest.token,privateRoom:false},store)
+  assert.equal(open.privateRoom,false)
+  assert.deepEqual(await play({action:'random'},store),{code})
+  assert.equal((await play({action:'join',code},store)).privateRoom,false)
+})
+
+test('private admission survives refresh in this tab only and is cleared on exit',t=>{
+  mockSessionStorage(t)
+  mockSessionStorage(t,'sessionStorage')
+  const code='ABCD1234'
+  remember(code,'old','냉정한 마녀')
+  assert.equal(remember(code,'current','따잇하는 유령',true),true)
+  assert.equal(localStorage.getItem('a20:session:'+code),undefined)
+  assert.deepEqual(entry(code),{action:'poll',code,token:'current'})
+  forget(code)
+  assert.deepEqual(entry(code),{action:'join',code})
+})
+
+test('online guests exclude the host, deduplicate tabs and expire lost connections',async()=>{
+  const store=memory()
+  const host=await play({action:'create',id:answer.id},store)
+  const {code}=host
+  const a=await play({action:'join',code},store)
+  const b=await play({action:'join',code},store)
+  const start=Date.now()
+  const link=(p,type,id,ms=0)=>play({action:'poll',code,token:p.token},store,start+ms,{type,id})
+  assert.deepEqual((await link(host,'open','h')).onlineGuests,[])
+  const first=await link(a,'open','a1')
+  assert.deepEqual(first.onlineGuests,[a.myName])
+  assert.equal((await link(a,'open','a2')).version,first.version)
+  assert.deepEqual((await link(b,'open','b')).onlineGuests,[a.myName,b.myName])
+  assert.deepEqual((await link(a,'close','a1')).onlineGuests,[a.myName,b.myName])
+  const last=await link(a,'close','a2')
+  assert.deepEqual(last.onlineGuests,[b.myName])
+  assert.equal(last.guestCheckAt,start+35000)
+  const expired=await play({action:'poll',code,token:host.token,version:last.version},store,start+35000)
+  assert.deepEqual(expired.onlineGuests,[])
+  assert.equal(expired.guestCheckAt,undefined)
+  assert.deepEqual((await link(b,'open','b2',36000)).onlineGuests,[b.myName])
 })

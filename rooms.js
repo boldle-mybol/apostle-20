@@ -1,14 +1,16 @@
 import {randomInt} from 'node:crypto'
 
 export const openRooms='a20:open-rooms'
-export const roomTTL=7200
+export const closingDelay=60000
 
 // Keep the index and room in sync in the same compare-and-set operation.
 export const saveRoom=`
 local current=redis.call('GET',KEYS[1])
 if (current or '') ~= ARGV[1] then return 0 end
-redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[5])
-redis.call('EXPIRE',KEYS[2],ARGV[5])
+if ARGV[10]=='restart' then redis.call('DEL',KEYS[2]) end
+redis.call('SET',KEYS[1],ARGV[2])
+redis.call('PEXPIREAT',KEYS[1],ARGV[5])
+redis.call('PEXPIREAT',KEYS[2],ARGV[5])
 if ARGV[6]=='open' then
   redis.call('ZREMRANGEBYSCORE',KEYS[3],'-inf',ARGV[7])
   redis.call('ZADD',KEYS[3],ARGV[8],KEYS[1])

@@ -8,6 +8,7 @@ import {handle} from './api/game.js'
 import {guard} from './limits.js'
 export function memory(){
   const rooms=new Map()
+  const timers=new Map()
   const available=new Map()
   const counters=new Map()
   const chats=new Map()
@@ -15,7 +16,7 @@ export function memory(){
   const store=async (op,key,...args)=>{
     if(op==='LRANGE') return [...(chats.get(key)||[])]
     if(op==='EVAL' && key===appendChat){
-      const [,room,list,limit,json,channel,payload,,round,hostName]=args
+      const [,room,list,limit,json,channel,payload,round,hostName]=args
       if(!rooms.has(room)) return -1
       const current=JSON.parse(rooms.get(room))
       if((current.round??1)!==round || current.players[0].name!==hostName) return -2
@@ -45,9 +46,17 @@ export function memory(){
       return [...available.keys()][Math.floor(draw*available.size/2**32)]??null
     }
     if(op==='EVAL' && key===saveRoom){
-      const [,room,,,expected,next,channel,,,status,,expires,mode]=args
+      const [,room,,,expected,next,channel,,closeAt,status,,expires,mode,action]=args
       if((rooms.get(room)??'')!==expected) return 0
+      if(action==='restart') chats.delete(room+':chat')
       rooms.set(room,next)
+      clearTimeout(timers.get(room))
+      timers.set(room,setTimeout(()=>{
+        available.delete(room)
+        rooms.delete(room)
+        chats.delete(room+':chat')
+        timers.delete(room)
+      },Math.max(1,closeAt-Date.now())).unref())
       if(status==='open') available.set(room,expires)
       else available.delete(room)
       if(expected && mode!=='silent') bus.emit(channel)

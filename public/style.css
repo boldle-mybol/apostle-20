@@ -114,13 +114,13 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
   #room:has(#chatInput:focus){grid-template-rows:minmax(0,1fr) min(65%,320px)}
   #room:has(#gamePane input:focus){grid-template-rows:minmax(0,1fr) min(25%,160px)}
 }
-#denialSettings{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#f4f3fb;border-radius:14px;margin:4px 0 16px}
-#denialSettings label{display:flex;align-items:center;gap:8px;cursor:pointer}
-#denialHelp{flex-basis:100%;margin:0;font-size:14px}
-#allowDenial{appearance:none;cursor:pointer;width:42px;height:24px;border:none;padding:3px;margin:0;background:#73798b;border-radius:20px}
-#allowDenial::before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
-#allowDenial:checked{background:#5741cc}
-#allowDenial:checked::before{transform:translateX(18px)}
+#privacy,#denialSettings{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#f4f3fb;border-radius:14px;margin:4px 0 16px}
+#privacy>label:first-child,#denialSettings label{display:flex;align-items:center;gap:8px;cursor:pointer}
+#privacy p,#denialHelp{flex-basis:100%;margin:0;font-size:14px}
+:is(#allowDenial,#privateRoom){appearance:none;cursor:pointer;width:42px;height:24px;border:none;padding:3px;margin:0;background:#73798b;border-radius:20px}
+:is(#allowDenial,#privateRoom)::before{content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
+:is(#allowDenial,#privateRoom):checked{background:#5741cc}
+:is(#allowDenial,#privateRoom):checked::before{transform:translateX(18px)}
 #denialLimit{width:auto;margin:0;padding:7px;font-size:16px;background:white}
 #limitLabel:has(:disabled){opacity:.5}
 
@@ -131,6 +131,8 @@ main:has(#room:not([hidden])) header,#answer:empty,#info:empty{display:none}
 
 #nextGame{border-top:1px solid #dedee5;margin-top:12px;padding-top:12px}
 #nextHost{display:block;color:#4934ad;margin-bottom:8px;font-size:15px}
-#handover{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
-#successor{flex:1 1 150px;margin:0}
-#transfer{width:auto;flex:auto;min-height:44px}
+#roundNotice{background:#fff4c9;color:#563900;padding:12px;border-radius:12px;font-weight:700}
+#closing{font-size:14px;font-weight:600;color:#982c24}
+
+#setPassword{flex-basis:100%}
+#privateBadge{background:#eeeaff;color:#4934ad;border-radius:8px;padding:4px 8px;font-size:14px}

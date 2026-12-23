@@ -13,10 +13,16 @@
 <p class="randomHint">방 코드 없이 진행 중인 게임에 바로 참여해요.</p>
 <article>
 <nav><button id="create">방 만들기</button><button id="join">참여하기</button></nav>
-<p>닉네임은 입장할 때 무작위로 정해져요. 모든 방은 랜덤 참여가 가능해요.</p>
+<p>닉네임은 입장할 때 무작위로 정해져요. 공개 방만 랜덤 참여가 가능해요.</p>
 <label id="invite">방 코드<input id="code" maxlength="8" placeholder="8자리 코드 또는 초대 링크 붙여넣기"></label>
+<label id="joinAccess" hidden>방 비밀번호<input id="joinPassword" type="password" maxlength="64" autocomplete="off" placeholder="공개 방은 비워 두세요"></label>
 <div id="picker"><label><span id="caption">비밀 사도 선택</span><input id="search" type="search" autocomplete="off" aria-controls="matches" placeholder="이름 또는 별칭 검색"></label>
 <div id="matches" hidden></div><p id="info"></p></div>
+<div id="privacy">
+<label><input type="checkbox" id="privateRoom" role="switch" autocomplete="off"> 비공개 방</label>
+<p>비밀번호가 있어야 입장할 수 있고 랜덤 참여에서 제외돼요.</p>
+<label id="setPassword" hidden>방 비밀번호<input type="password" id="newPassword" autocomplete="new-password" maxlength="64" placeholder="1~64자 입력"></label>
+</div>
 <div id="denialSettings">
 <label><input type="checkbox" id="allowDenial" role="switch" autocomplete="off" aria-describedby="denialHelp"> “부정” 사용</label>
 <label id="limitLabel">게임당 <select id="denialLimit" disabled aria-label="게임당 부정 횟수">
@@ -28,10 +34,12 @@
 </article></section>
 <section id="room" hidden>
 <div id="gamePane">
-<h2>방 코드 <b id="number"></b> <button id="copy">초대 링크 복사</button></h2>
+<h2><small id="privateBadge" hidden>비공개</small>방 코드 <b id="number"></b> <button id="copy">초대 링크 복사</button></h2>
 <div class="identity"><div id="myName"></div><small id="live" role="status"></small></div>
 <details><summary id="count"></summary><p id="names"></p><button id="leave">나가기</button></details>
 <article>
+<p role="status" id="roundNotice" hidden></p>
+<button id="refresh" hidden>새로고침</button>
 <strong id="status"></strong>
 <p id="hostAway" hidden></p>
 <progress max="20" value="0"></progress>
@@ -45,14 +53,9 @@
 </div>
 <section id="nextGame" hidden>
 <strong id="nextHost"></strong>
-<div id="hostActions" hidden>
+<p id="closing"></p>
 <div id="nextPicker"></div>
 <button class="primary" id="restart">새 게임 시작</button>
-<div id="handover">
-<select id="successor" aria-label="다음 방장 선택"></select>
-<button id="transfer">방장 인계</button>
-</div>
-</div>
 </section>
 <div id="controls">
 <nav id="actions"><button id="manual">직접 질문</button><button id="ask">속성 질문</button><button id="guess">정답 도전</button></nav>

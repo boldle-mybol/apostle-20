@@ -1,4 +1,3 @@
-import {roomTTL} from './rooms.js'
 import {randomUUID} from 'node:crypto'
 import {GameError,RateError} from './game.js'
 
@@ -7,12 +6,11 @@ export const appendChat=`
 local raw=redis.call('get',KEYS[1])
 if not raw then return -1 end
 local room=cjson.decode(raw)
-if (room.round or 1)~=tonumber(ARGV[5]) or room.players[1].name~=ARGV[6] then return -2 end
+if (room.round or 1)~=tonumber(ARGV[4]) or room.players[1].name~=ARGV[5] then return -2 end
 if not redis.call('set',KEYS[3],'1','NX','EX',1) then return 0 end
 redis.call('rpush',KEYS[2],ARGV[1])
 redis.call('ltrim',KEYS[2],-50,-1)
-redis.call('expire',KEYS[2],ARGV[4])
-redis.call('expire',KEYS[1],ARGV[4])
+redis.call('pexpire',KEYS[2],redis.call('pttl',KEYS[1]))
 redis.call('publish',ARGV[2],ARGV[3])
 return 1`
 
@@ -24,8 +22,8 @@ export async function sendChat(session,input,store){
   const message={id:randomUUID(),name,host,text}
   const json=JSON.stringify(message)
   const key='a20:'+code
-  const result=await store('EVAL',appendChat,3,key,key+':chat',key+':chat:'+name,
-    json,'a20-'+code,'chat:'+Buffer.from(json).toString('base64url'),roomTTL,session.round,session.players[0])
+  const result=await store('EVAL',appendChat,3,key,key+':chat',key+':chat:'+session.round+':'+name,
+    json,'a20-'+code,'chat:'+Buffer.from(json).toString('base64url'),session.round,session.players[0])
   if(result===-2) throw new GameError('게임이나 방장이 바뀌었어요. 채팅을 다시 보내 주세요.')
   if(result===-1) throw new GameError('방이 만료됐어요.')
   if(result===0) throw new RateError(1)
